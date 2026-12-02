@@ -14,6 +14,8 @@ import {
 import { ApiTags } from '@nestjs/swagger';
 import {
   type GoogleConnectInput,
+  type AssignmentNotificationCreateInput,
+  assignmentNotificationCreateSchema,
   googleConnectSchema,
   type IncomingWebhookCreateInput,
   incomingWebhookCreateSchema,
@@ -140,6 +142,16 @@ export class IntegrationsController {
     return { integration: await this.connections.toDto(connection), secret };
   }
 
+  @Post('assignment-notifications')
+  @RequireOrg()
+  async assignmentNotification(
+    @TenantCtx() ctx: TenantContext,
+    @ZodBody(assignmentNotificationCreateSchema) body: AssignmentNotificationCreateInput,
+  ) {
+    if (!ctx.access.has('integrations.manage')) throw Errors.forbidden();
+    return this.webhooks.createAssignmentNotification(ctx, body);
+  }
+
   // ---------- Obsidian ----------
 
   @Post('obsidian')
@@ -174,6 +186,20 @@ export class IntegrationsController {
   ) {
     const c = await this.obsidian.authenticate(auth);
     return this.obsidian.push(c, body);
+  }
+
+  @Post(':id/drive/link')
+  @HttpCode(200)
+  @RequireOrg()
+  linkGoogleDrive(@TenantCtx() ctx: TenantContext, @Param('id', UuidPipe) id: string) {
+    return this.integrations.linkGoogleDrive(ctx, id);
+  }
+
+  @Post(':id/sheets/export')
+  @HttpCode(200)
+  @RequireOrg()
+  exportGoogleSheets(@TenantCtx() ctx: TenantContext, @Param('id', UuidPipe) id: string) {
+    return this.integrations.exportGoogleSheets(ctx, id);
   }
 
   /** One meeting as an Obsidian note (download). */

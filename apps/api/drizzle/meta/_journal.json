@@ -134,6 +134,27 @@
       "when": 1794697701391,
       "tag": "0018_narrow_black_bird",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796148360408,
+      "tag": "0019_slim_proteus",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796169084245,
+      "tag": "0020_shiny_clea",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796171578996,
+      "tag": "0021_steady_mister_sinister",
+      "breakpoints": true
     }
   ]
 }

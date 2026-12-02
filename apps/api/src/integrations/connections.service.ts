@@ -22,7 +22,11 @@ import { NOW, type Now } from '../common/now.js';
 import { type Env, ENV } from '../config/env.js';
 import { DB, type Database, type DbOrTx } from '../db/client.js';
 import { teams, users } from '../db/schema.js';
-import { integrationConnections, integrationEvents, integrationLinks } from '../db/schema-meetings.js';
+import {
+  integrationConnections,
+  integrationEvents,
+  integrationLinks,
+} from '../db/schema-meetings.js';
 import { canView } from '../meetings/meeting-access.js';
 import type { LoadedMeeting, MeetingsService } from '../meetings/meetings.service.js';
 import { NotificationService } from '../notifications/notification.service.js';
@@ -256,7 +260,12 @@ export class ConnectionsService {
     ]);
     const cfg = c.config as Record<string, unknown>;
     const settings: IntegrationDto['settings'] = {};
-    if (c.provider === 'google_calendar') settings.calendarId = String(cfg.calendarId ?? 'primary');
+    if (c.provider === 'google_calendar') {
+      settings.calendarId = String(cfg.calendarId ?? 'primary');
+      settings.driveEnabled = cfg.driveEnabled === true;
+      settings.driveFolderUrl = (cfg.driveFolderUrl as string | null) ?? null;
+      settings.sheetsUrl = (cfg.sheetsUrl as string | null) ?? null;
+    }
     if (c.provider === 'notion') {
       settings.databaseTitle = (cfg.databaseTitle as string | null) ?? null;
       settings.endpointUrl = `${this.env.publicApiUrl}/integrations/hooks/notion/${c.id}`;

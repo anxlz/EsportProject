@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { CURRENCY_CODES, PAY_FREQUENCIES } from '../finance/catalog.js';
 import {
   BACKGROUND_KINDS,
+  BACKGROUND_FITS,
   CLAUSE_SOURCES,
   CONTRACT_TEXT_FONTS,
   CONTRACT_TEXT_FONT_FAMILIES,
@@ -61,6 +62,12 @@ export const documentSettingsSchema = z.object({
   logoPosition: z.enum(LOGO_POSITIONS).default('start'),
   backgroundKind: z.enum(BACKGROUND_KINDS).default('none'),
   backgroundFileId: optUuid,
+  backgroundFit: z.enum(BACKGROUND_FITS).default('cover'),
+  contentSafeAreaTopMm: z.number().int().min(0).max(60).nullable().optional(),
+  contentSafeAreaBottomMm: z.number().int().min(0).max(60).nullable().optional(),
+  contentSafeAreaStartMm: z.number().int().min(0).max(50).nullable().optional(),
+  contentSafeAreaEndMm: z.number().int().min(0).max(50).nullable().optional(),
+  contentBackdrop: z.number().int().min(0).max(100).default(0),
   /** A4 page margins in millimetres. */
   marginTopMm: z.number().int().min(5).max(60).default(20),
   marginBottomMm: z.number().int().min(5).max(60).default(20),

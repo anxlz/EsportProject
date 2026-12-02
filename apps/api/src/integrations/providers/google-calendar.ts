@@ -33,21 +33,26 @@ import {
   toRRule,
   utcToLocal,
 } from '@esports/shared';
-import { eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
 import { NOW, type Now } from '../../common/now.js';
 import { RateLimitService } from '../../common/rate-limit.js';
 import { sha256 } from '../../common/crypto.js';
 import { type Env, ENV } from '../../config/env.js';
 import { DB, type Database } from '../../db/client.js';
-import { integrationConnections } from '../../db/schema-meetings.js';
+import { integrationConnections, meetingParticipants, meetings } from '../../db/schema-meetings.js';
+import { departments, teams } from '../../db/schema.js';
 import { type ConnectionRow, ConnectionsService } from '../connections.service.js';
 import { IntegrationError } from '../errors.js';
 import { httpJson, reserve } from './http.js';
 import type { SnapshotKey } from '../sync-engine.js';
 import type { LinkRow, MeetingView, RemoteChanges, RemoteProvider, RemoteRecord } from './types.js';
 
-const SCOPE = 'https://www.googleapis.com/auth/calendar.events';
+const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
+const DRIVE_SCOPES = [
+  'https://www.googleapis.com/auth/drive.file',
+  'https://www.googleapis.com/auth/spreadsheets',
+];
 const PER_MINUTE = 300;
 /** Watch channels: ask for 7 days, renew a day before they end. */
 const CHANNEL_TTL_MS = 7 * 86_400_000;
@@ -181,12 +186,12 @@ export class GoogleCalendarProvider implements RemoteProvider {
 
   // ---------------------------------------------------------------- OAuth
 
-  authUrl(state: string): string {
+  authUrl(state: string, drive = false): string {
     const u = new URL(this.env.GOOGLE_AUTH_URL);
     u.searchParams.set('client_id', this.env.GOOGLE_CLIENT_ID!);
     u.searchParams.set('redirect_uri', this.env.GOOGLE_REDIRECT_URI!);
     u.searchParams.set('response_type', 'code');
-    u.searchParams.set('scope', SCOPE);
+    u.searchParams.set('scope', [CALENDAR_SCOPE, ...(drive ? DRIVE_SCOPES : [])].join(' '));
     u.searchParams.set('access_type', 'offline');
     u.searchParams.set('prompt', 'consent');
     u.searchParams.set('include_granted_scopes', 'true');
@@ -323,6 +328,178 @@ export class GoogleCalendarProvider implements RemoteProvider {
 
   private fail(status: number, headers: Headers, what: string): never {
     throw IntegrationError.fromStatus('Google', status, headers.get('retry-after'), what);
+  }
+
+  private async workspace<T>(
+    c: ConnectionRow,
+    path: string,
+    method: string,
+    body?: unknown,
+    apiUrl = this.env.GOOGLE_API_URL,
+  ) {
+    await reserve(this.limiter, `google:${c.id}`, PER_MINUTE);
+    const token = await this.accessToken(c);
+    const url = new URL(path, apiUrl);
+    const r = await httpJson<T & { error?: { errors?: { reason?: string }[]; message?: string } }>(
+      'Google',
+      url.toString(),
+      {
+        method,
+        headers: {
+          authorization: `Bearer ${token}`,
+          ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+        },
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        timeoutMs: this.env.INTEGRATIONS_TIMEOUT_MS,
+      },
+    );
+    if (r.status === 403) {
+      const reason = r.body?.error?.errors?.[0]?.reason ?? '';
+      if (/rateLimit|usageLimit|quota/i.test(reason))
+        throw new IntegrationError(
+          'rate_limited',
+          'rate_limited',
+          `Google quota (${reason})`,
+          60_000,
+          403,
+        );
+    }
+    if (r.status < 200 || r.status >= 300)
+      this.fail(r.status, r.headers, 'Google Workspace request');
+    return r.body;
+  }
+
+  async createDriveFolder(c: ConnectionRow) {
+    const cfg = c.config as Record<string, unknown>;
+    if (typeof cfg.driveFolderId === 'string') return;
+    const q = new URLSearchParams({
+      q: `appProperties has { key='platformConnectionId' and value='${c.id}' } and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,
+      fields: 'files(id,webViewLink)',
+      spaces: 'drive',
+    });
+    const search = await this.workspace<{
+      files?: { id?: string; webViewLink?: string }[];
+    }>(c, `/drive/v3/files?${q.toString()}`, 'GET');
+    const folder =
+      search.files?.[0] ??
+      (await this.workspace<{
+        id?: string;
+        webViewLink?: string;
+      }>(c, '/drive/v3/files?fields=id%2CwebViewLink', 'POST', {
+        name: 'Esports Platform',
+        mimeType: 'application/vnd.google-apps.folder',
+        appProperties: { platformConnectionId: c.id },
+      }));
+    if (!folder.id || !folder.webViewLink)
+      throw new IntegrationError(
+        'retryable',
+        'invalid_response',
+        'Google Drive returned no folder link',
+      );
+    const next = {
+      ...cfg,
+      driveEnabled: true,
+      driveFolderId: folder.id,
+      driveFolderUrl: folder.webViewLink,
+    };
+    await this.db
+      .update(integrationConnections)
+      .set({ config: next, updatedAt: new Date(this.now()) })
+      .where(eq(integrationConnections.id, c.id));
+    c.config = next;
+  }
+
+  async exportMeetingsToSheets(c: ConnectionRow) {
+    const cfg = c.config as Record<string, unknown>;
+    if (cfg.driveEnabled !== true || typeof cfg.driveFolderId !== 'string')
+      throw new IntegrationError(
+        'permanent',
+        'drive_not_linked',
+        'Link Google Drive before exporting',
+      );
+
+    const rows = await this.db
+      .select({
+        meeting: meetings,
+        teamName: teams.name,
+        departmentName: departments.name,
+      })
+      .from(meetings)
+      .innerJoin(
+        meetingParticipants,
+        and(
+          eq(meetingParticipants.organizationId, meetings.organizationId),
+          eq(meetingParticipants.meetingId, meetings.id),
+          eq(meetingParticipants.userId, c.ownerUserId),
+        ),
+      )
+      .leftJoin(teams, eq(teams.id, meetings.teamId))
+      .leftJoin(departments, eq(departments.id, meetings.departmentId))
+      .where(
+        and(
+          eq(meetings.organizationId, c.organizationId),
+          c.teamId ? eq(meetings.teamId, c.teamId) : undefined,
+        ),
+      )
+      .orderBy(asc(meetings.startsAt))
+      .limit(5000);
+    const values: (string | number)[][] = [
+      ['Title', 'Start', 'End', 'Time zone', 'Status', 'Team', 'Department'],
+      ...rows.map(({ meeting, teamName, departmentName }) => {
+        const endLocal = new Date(
+          Date.parse(`${meeting.startLocal}:00Z`) + meeting.durationMinutes * 60_000,
+        )
+          .toISOString()
+          .slice(0, 16);
+        return [
+          meeting.title,
+          meeting.startLocal,
+          endLocal,
+          meeting.timeZone,
+          meeting.status,
+          teamName ?? '',
+          departmentName ?? '',
+        ];
+      }),
+    ];
+    const created = await this.workspace<{
+      spreadsheetId?: string;
+      spreadsheetUrl?: string;
+    }>(
+      c,
+      '/v4/spreadsheets',
+      'POST',
+      {
+        properties: { title: `Meetings export ${new Date(this.now()).toISOString().slice(0, 10)}` },
+        sheets: [{ properties: { title: 'Meetings' } }],
+      },
+      this.env.GOOGLE_SHEETS_API_URL,
+    );
+    if (!created.spreadsheetId || !created.spreadsheetUrl)
+      throw new IntegrationError(
+        'retryable',
+        'invalid_response',
+        'Google Sheets returned no spreadsheet link',
+      );
+    const spreadsheetId = encodeURIComponent(created.spreadsheetId);
+    await this.workspace(
+      c,
+      `/drive/v3/files/${spreadsheetId}?addParents=${encodeURIComponent(cfg.driveFolderId)}&fields=id%2Cparents`,
+      'PATCH',
+    );
+    await this.workspace(
+      c,
+      `/v4/spreadsheets/${spreadsheetId}/values/Meetings%21A1%3AG${values.length}:append?valueInputOption=RAW&insertDataOption=OVERWRITE`,
+      'POST',
+      { values },
+      this.env.GOOGLE_SHEETS_API_URL,
+    );
+    const next = { ...cfg, sheetsUrl: created.spreadsheetUrl };
+    await this.db
+      .update(integrationConnections)
+      .set({ config: next, updatedAt: new Date(this.now()) })
+      .where(eq(integrationConnections.id, c.id));
+    c.config = next;
   }
 
   private eventBody(c: ConnectionRow, view: MeetingView): GoogleEvent {

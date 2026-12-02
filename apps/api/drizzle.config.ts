@@ -10,6 +10,7 @@ export default defineConfig({
     './src/db/schema-contracts.ts',
     './src/db/schema-assistants.ts',
     './src/db/schema-meetings.ts',
+    './src/db/schema-work.ts',
   ],
   out: './drizzle',
   schemaFilter: ['app'],

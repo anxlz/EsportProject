@@ -5,6 +5,7 @@ import * as assistantsSchema from './schema-assistants.js';
 import * as contractsSchema from './schema-contracts.js';
 import * as financeSchema from './schema-finance.js';
 import * as meetingsSchema from './schema-meetings.js';
+import * as workSchema from './schema-work.js';
 
 const schema = {
   ...coreSchema,
@@ -12,6 +13,7 @@ const schema = {
   ...contractsSchema,
   ...assistantsSchema,
   ...meetingsSchema,
+  ...workSchema,
 };
 
 export type Database = PostgresJsDatabase<typeof schema>;

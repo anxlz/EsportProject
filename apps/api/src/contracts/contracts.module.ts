@@ -8,6 +8,7 @@ import { ClauseAssistantService } from './clause-assistant.service.js';
 import { ContractSettingsController } from './contract-settings.controller.js';
 import { ContractTypesController } from './contract-types.controller.js';
 import { ContractTypesService } from './contract-types.service.js';
+import { ContractPartyDetailsService } from './contract-party-details.service.js';
 import { ContractsController } from './contracts.controller.js';
 import { ContractsService } from './contracts.service.js';
 import { DocumentSettingsService } from './document-settings.service.js';
@@ -29,6 +30,7 @@ import { SigningService } from './signing.service.js';
     ContractTypesService,
     DocumentSettingsService,
     ContractsService,
+    ContractPartyDetailsService,
     ClauseAssistantService,
     SigningService,
     // Not exported: identity documents stay inside the contracts module (never the assistants).

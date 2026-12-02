@@ -2,6 +2,7 @@
 
 import {
   BACKGROUND_KINDS,
+  BACKGROUND_FITS,
   DOCUMENT_LANGUAGES,
   type DocumentLanguage,
   type DocumentSettingsDto,
@@ -242,16 +243,26 @@ function SettingsForm({ settings }: { settings: DocumentSettingsDto }) {
       | 'marginStartMm'
       | 'marginEndMm'
       | 'fontSizePt'
-      | 'lineHeight',
+      | 'lineHeight'
+      | 'contentSafeAreaTopMm'
+      | 'contentSafeAreaBottomMm'
+      | 'contentSafeAreaStartMm'
+      | 'contentSafeAreaEndMm'
+      | 'contentBackdrop',
     step = 1,
   ) => ({
     type: 'number',
     step,
     dir: 'ltr' as const,
-    value: String(form[k]),
+    value: form[k] == null ? '' : String(form[k]),
     disabled: !editLayout,
     onChange: (e: { target: { value: string } }) =>
-      set({ [k]: Number(e.target.value) } as Partial<Layout>),
+      set({
+        [k]:
+          k.startsWith('contentSafeArea') && e.target.value.trim() === ''
+            ? null
+            : Number(e.target.value),
+      } as Partial<Layout>),
   });
   const refresh = async () => {
     await qc.invalidateQueries({ queryKey: ['contract-settings'] });
@@ -382,6 +393,52 @@ function SettingsForm({ settings }: { settings: DocumentSettingsDto }) {
                 onRemove={() => set({ backgroundFileId: null })}
               />
             )}
+            <SelectField
+              label={t('backgroundFit')}
+              value={form.backgroundFit}
+              disabled={!editLayout}
+              onChange={(e) => set({ backgroundFit: e.target.value as Layout['backgroundFit'] })}
+            >
+              {BACKGROUND_FITS.map((fit) => (
+                <option key={fit} value={fit}>
+                  {t(`backgroundFit.${fit}`)}
+                </option>
+              ))}
+            </SelectField>
+            <TextField
+              label={t('contentBackdrop')}
+              min={0}
+              max={100}
+              {...num('contentBackdrop')}
+            />
+            <TextField
+              label={t('safeAreaTop')}
+              min={0}
+              max={60}
+              optional
+              {...num('contentSafeAreaTopMm')}
+            />
+            <TextField
+              label={t('safeAreaBottom')}
+              min={0}
+              max={60}
+              optional
+              {...num('contentSafeAreaBottomMm')}
+            />
+            <TextField
+              label={t('safeAreaStart')}
+              min={0}
+              max={50}
+              optional
+              {...num('contentSafeAreaStartMm')}
+            />
+            <TextField
+              label={t('safeAreaEnd')}
+              min={0}
+              max={50}
+              optional
+              {...num('contentSafeAreaEndMm')}
+            />
           </Grid>
         </Section>
         <Section title={t('layout')} actions={saveButton}>

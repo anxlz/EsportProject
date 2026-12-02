@@ -8,6 +8,7 @@ import {
   type ContractCreateInput,
   contractCreateSchema,
   contractListQuerySchema,
+  contractPartyDetailsSchema,
   type ContractSaveInput,
   contractSaveSchema,
   contractSubmitSchema,
@@ -20,6 +21,7 @@ import { UuidPipe, ZodBody, ZodQuery } from '../common/zod.js';
 import { ClauseAssistantService } from './clause-assistant.service.js';
 import { READ_ANY, requireAny } from './contract-types.controller.js';
 import { ContractsService } from './contracts.service.js';
+import { ContractPartyDetailsService } from './contract-party-details.service.js';
 import { asciiFilename, renderGuard, sendPreviewHtml } from './http.js';
 
 const versionQuery = z.object({ version: z.coerce.number().int().min(1).optional() });
@@ -31,6 +33,7 @@ export class ContractsController {
   constructor(
     private readonly contracts: ContractsService,
     private readonly assistant: ClauseAssistantService,
+    private readonly partyDetails: ContractPartyDetailsService,
   ) {}
 
   // Static routes first so they never reach the :id routes.
@@ -66,6 +69,39 @@ export class ContractsController {
   get(@TenantCtx() ctx: TenantContext, @Param('id', UuidPipe) id: string) {
     requireAny(ctx, SEE);
     return this.contracts.get(ctx, id);
+  }
+
+  @Get(':id/party-details')
+  @RequireOrg()
+  async partyDetailsGet(@TenantCtx() ctx: TenantContext, @Param('id', UuidPipe) id: string) {
+    requireAny(ctx, SEE);
+    return this.partyDetails.get(ctx, await this.contracts.loadVisible(ctx, id));
+  }
+
+  @Get(':id/party-details/status')
+  @RequireOrg()
+  async partyDetailsStatus(@TenantCtx() ctx: TenantContext, @Param('id', UuidPipe) id: string) {
+    requireAny(ctx, SEE);
+    return this.partyDetails.status(ctx, await this.contracts.loadVisible(ctx, id));
+  }
+
+  @Put(':id/party-details')
+  @RequireOrg()
+  async partyDetailsUpdate(
+    @TenantCtx() ctx: TenantContext,
+    @Param('id', UuidPipe) id: string,
+    @ZodBody(contractPartyDetailsSchema) body: z.infer<typeof contractPartyDetailsSchema>,
+  ) {
+    requireAny(ctx, ['contracts.create', 'contracts.edit']);
+    return this.partyDetails.update(ctx, await this.contracts.loadVisible(ctx, id), body);
+  }
+
+  @Post(':id/party-details/reveal')
+  @HttpCode(200)
+  @RequirePermission('contracts.view_party_sensitive')
+  async partyDetailsReveal(@TenantCtx() ctx: TenantContext, @Param('id', UuidPipe) id: string) {
+    const c = await this.contracts.loadVisible(ctx, id);
+    return this.partyDetails.reveal(ctx, c);
   }
 
   /** Saves the draft as a new version (no new version when nothing changed). */

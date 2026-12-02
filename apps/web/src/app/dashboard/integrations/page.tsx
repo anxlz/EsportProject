@@ -13,7 +13,7 @@ import {
   type WebhookEventType,
 } from '@esports/shared';
 import { useQuery } from '@tanstack/react-query';
-import { BookOpen, CalendarDays, FileText, Plug, Webhook } from 'lucide-react';
+import { BookOpen, CalendarDays, FileText, MessageSquare, Plug, Webhook } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
@@ -46,6 +46,8 @@ const ICONS: Record<IntegrationProvider, typeof Plug> = {
   obsidian: BookOpen,
   webhook_outgoing: Webhook,
   webhook_incoming: Webhook,
+  slack: MessageSquare,
+  discord: MessageSquare,
 };
 const invalidate = [['integrations']];
 
@@ -211,6 +213,14 @@ function ConnectionCard({ c }: { c: IntegrationDto }) {
   const reset = useAction(() => apiPost(`/integrations/${c.id}/reset-verification`), {
     invalidate,
   });
+  const linkDrive = useAction(() => apiPost(`/integrations/${c.id}/drive/link`), {
+    invalidate,
+    success: t('google.driveQueued'),
+  });
+  const exportSheets = useAction(() => apiPost(`/integrations/${c.id}/sheets/export`), {
+    invalidate,
+    success: t('google.sheetsQueued'),
+  });
   const disconnect = useAction(() => apiPost(`/integrations/${c.id}/disconnect`), {
     invalidate,
     success: t('disconnected'),
@@ -234,7 +244,9 @@ function ConnectionCard({ c }: { c: IntegrationDto }) {
           <p className="flex flex-wrap items-center gap-2 font-medium">
             {c.provider === 'webhook_outgoing' ||
             c.provider === 'webhook_incoming' ||
-            c.provider === 'notion'
+            c.provider === 'notion' ||
+            c.provider === 'slack' ||
+            c.provider === 'discord'
               ? c.name
               : t(`providers.${c.provider}`)}
             <Badge tone={status === 'active' ? 'turf' : status === 'error' ? 'brick' : 'neutral'}>
@@ -310,6 +322,59 @@ function ConnectionCard({ c }: { c: IntegrationDto }) {
             events: (c.settings.events ?? []).map((e) => t(`webhookEvents.${e}`)).join(', '),
           })}
         </p>
+      )}
+      {c.provider === 'google_calendar' && (
+        <div className="flex flex-wrap items-center gap-3 border-t border-line px-5 py-3">
+          {!c.settings.driveEnabled ? (
+            <a
+              href="/api/integrations/google/start?drive=true"
+              className="inline-flex h-9 items-center rounded-md border border-line-strong px-3 text-sm font-medium hover:bg-panel-hover"
+            >
+              {t('google.enableDrive')}
+            </a>
+          ) : (
+            <>
+              {c.settings.driveFolderUrl ? (
+                <a
+                  href={c.settings.driveFolderUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-sm text-turf underline"
+                >
+                  {t('google.driveFolder')}
+                </a>
+              ) : (
+                <Button
+                  size="sm"
+                  disabled={linkDrive.isPending}
+                  onClick={() => linkDrive.mutate(undefined)}
+                >
+                  {t('google.linkDrive')}
+                </Button>
+              )}
+              {c.settings.driveFolderUrl && (
+                <Button
+                  size="sm"
+                  disabled={exportSheets.isPending || c.paused || c.status !== 'active'}
+                  onClick={() => exportSheets.mutate(undefined)}
+                >
+                  {t('google.exportSheets')}
+                </Button>
+              )}
+              {c.settings.sheetsUrl && (
+                <a
+                  href={c.settings.sheetsUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-sm text-turf underline"
+                >
+                  {t('google.latestSheet')}
+                </a>
+              )}
+            </>
+          )}
+          <ErrorBanner error={linkDrive.error ?? exportSheets.error} />
+        </div>
       )}
 
       <div className="flex flex-wrap items-end gap-3 border-t border-line px-5 py-3">
@@ -690,6 +755,61 @@ function WebhookDialog({
   );
 }
 
+function AssignmentNotificationDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const t = useTranslations('integrations');
+  const tc = useTranslations('common');
+  const [provider, setProvider] = useState<'slack' | 'discord'>('slack');
+  const [name, setName] = useState('');
+  const [url, setUrl] = useState('');
+  const create = useAction(
+    () =>
+      apiPost<IntegrationDto>('/integrations/assignment-notifications', { provider, name, url }),
+    { invalidate, success: t('assignmentNotifications.connected'), onSuccess: onClose },
+  );
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={t('assignmentNotifications.title')}
+      lead={t('assignmentNotifications.lead')}
+      footer={
+        <>
+          <Button onClick={onClose}>{tc('cancel')}</Button>
+          <Button
+            variant="primary"
+            disabled={create.isPending || !name.trim() || !url.trim()}
+            onClick={() => create.mutate(undefined)}
+          >
+            {tc('create')}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <SelectField
+          label={t('assignmentNotifications.provider')}
+          value={provider}
+          onChange={(e) => setProvider(e.target.value as 'slack' | 'discord')}
+        >
+          <option value="slack">Slack</option>
+          <option value="discord">Discord</option>
+        </SelectField>
+        <TextField label={t('name')} value={name} onChange={(e) => setName(e.target.value)} />
+        <TextField
+          label={t('assignmentNotifications.webhookUrl')}
+          hint={t('assignmentNotifications.webhookHint')}
+          type="url"
+          dir="ltr"
+          autoComplete="off"
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+        />
+        <ErrorBanner error={create.error} />
+      </div>
+    </Dialog>
+  );
+}
+
 function Banner() {
   const t = useTranslations('integrations');
   const te = useTranslations('errors');
@@ -699,6 +819,7 @@ function Banner() {
   const error = params.get('error');
   useEffect(() => {
     if (connected === 'google_calendar') toast(t('google.connected'));
+    if (connected === 'google_drive') toast(t('google.driveEnabled'));
   }, [connected, t, toast]);
   if (!error) return null;
   return (
@@ -721,6 +842,7 @@ export default function IntegrationsPage() {
   const data = useIntegrations();
   const [notionOpen, setNotionOpen] = useState(false);
   const [webhook, setWebhook] = useState<'outgoing' | 'incoming' | null>(null);
+  const [assignmentNotificationOpen, setAssignmentNotificationOpen] = useState(false);
   const [obsidianToken, setObsidianToken] = useState<IntegrationSecretDto | null>(null);
   const manage = can('integrations.manage');
   const all = data.data?.connections ?? [];
@@ -782,6 +904,9 @@ export default function IntegrationsPage() {
                   <Button size="sm" onClick={() => setWebhook('incoming')}>
                     {t('webhooks.addIncoming')}
                   </Button>
+                  <Button size="sm" onClick={() => setAssignmentNotificationOpen(true)}>
+                    {t('assignmentNotifications.add')}
+                  </Button>
                 </div>
               }
             >
@@ -801,6 +926,10 @@ export default function IntegrationsPage() {
       )}
       <NotionDialog open={notionOpen} onClose={() => setNotionOpen(false)} />
       {webhook && <WebhookDialog kind={webhook} onClose={() => setWebhook(null)} />}
+      <AssignmentNotificationDialog
+        open={assignmentNotificationOpen}
+        onClose={() => setAssignmentNotificationOpen(false)}
+      />
       <SecretDialog result={obsidianToken} onClose={() => setObsidianToken(null)}>
         {obsidianToken && <ObsidianHowTo token={obsidianToken.secret} />}
       </SecretDialog>

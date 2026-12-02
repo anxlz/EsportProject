@@ -2,7 +2,11 @@
 import { describe, expect, test } from 'bun:test';
 import { backoffFor, maxAttempts } from '../src/integrations/jobs.service';
 import { parseNote, renderNote, safeFileName } from '../src/integrations/obsidian-note';
-import { eventToRecord, googleEventId } from '../src/integrations/providers/google-calendar';
+import {
+  eventToRecord,
+  GoogleCalendarProvider,
+  googleEventId,
+} from '../src/integrations/providers/google-calendar';
 import { pageToRecord, parseNotionId, richText } from '../src/integrations/providers/notion';
 import { SecretBox } from '../src/integrations/secret-box';
 import {
@@ -12,6 +16,7 @@ import {
   threeWayMerge,
 } from '../src/integrations/sync-engine';
 import {
+  assertAssignmentWebhookUrl,
   assertPublicUrl,
   signWebhook,
   verifyWebhookSignature,
@@ -127,6 +132,16 @@ describe('secret box (AES-256-GCM, bound to the connection)', () => {
     ).toThrow();
     expect(box.seal({ a: 1 }, 'x')).not.toBe(box.seal({ a: 1 }, 'x')); // random IV
   });
+
+  test('cryptographic purposes derive independent keys', () => {
+    const partyBox = new SecretBox({
+      sessionSecret: 'x'.repeat(40),
+      purpose: 'contract-party-details',
+    });
+    const sealed = partyBox.seal({ iban: 'SA1234' }, 'contract:party:sensitive');
+    expect(partyBox.open(sealed, 'contract:party:sensitive')).toEqual({ iban: 'SA1234' });
+    expect(() => box.open(sealed, 'contract:party:sensitive')).toThrow();
+  });
 });
 
 describe('Standard Webhooks signatures', () => {
@@ -188,9 +203,45 @@ describe('outgoing webhook URLs (SSRF protection)', () => {
     );
     expect((await assertPublicUrl('http://127.0.0.1:9999/hooks', true)).port).toBe('9999');
   });
+
+  test('assignment webhooks are provider-specific and remain https/public-only', async () => {
+    await expect(
+      assertAssignmentWebhookUrl('slack', 'https://example.com/services/T1/B1/token'),
+    ).rejects.toMatchObject({ code: 'invalid_webhook' });
+    await expect(
+      assertAssignmentWebhookUrl('discord', 'https://discord.com/api/webhooks/1/token?x=1'),
+    ).rejects.toMatchObject({ code: 'invalid_webhook' });
+    await expect(
+      assertAssignmentWebhookUrl('slack', 'http://hooks.slack.com/services/T1/B1/token'),
+    ).rejects.toMatchObject({ code: 'url_not_allowed' });
+  });
 });
 
 describe('provider mapping', () => {
+  test('Google requests Drive and Sheets scopes only during incremental consent', () => {
+    const google = new GoogleCalendarProvider(
+      {
+        GOOGLE_AUTH_URL: 'https://accounts.google.com/o/oauth2/v2/auth',
+        GOOGLE_CLIENT_ID: 'client-id',
+        GOOGLE_REDIRECT_URI: 'https://example.test/callback',
+      } as never,
+      {} as never,
+      () => 0,
+      {} as never,
+      {} as never,
+    );
+    const initial = new URL(google.authUrl('state'));
+    const upgrade = new URL(google.authUrl('state', true));
+    expect(initial.searchParams.get('scope')).toBe(
+      'https://www.googleapis.com/auth/calendar.events',
+    );
+    expect(upgrade.searchParams.get('scope')?.split(' ')).toEqual([
+      'https://www.googleapis.com/auth/calendar.events',
+      'https://www.googleapis.com/auth/drive.file',
+      'https://www.googleapis.com/auth/spreadsheets',
+    ]);
+  });
+
   test('Google: event ids are deterministic and use the allowed alphabet', () => {
     const a = googleEventId('conn', 'meeting');
     expect(a).toMatch(/^[0-9a-v]{32}$/);
@@ -405,6 +456,8 @@ describe('retries and provider errors', () => {
     );
     expect(backoffFor('push_meeting', 7)).toBeNull();
     expect(maxAttempts('push_meeting')).toBe(7);
+    expect(backoffFor('notify_assignment', 7)).toBeNull();
+    expect(maxAttempts('notify_assignment')).toBe(7);
     [
       5_000, 300_000, 1_800_000, 7_200_000, 18_000_000, 36_000_000, 50_400_000, 72_000_000,
       86_400_000,

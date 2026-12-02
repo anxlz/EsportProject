@@ -11,11 +11,16 @@ import { AnthropicProvider, aiProviderFromEnv, UnconfiguredProvider } from '../s
 import { AppError } from '../src/common/errors';
 import { loadEnv } from '../src/config/env';
 import { addUtcDays } from '../src/contracts/contract-terminations.service';
-import { contractHtml } from '../src/contracts/contract-document';
+import {
+  contractHtml,
+  contractMargins,
+  type RenderInput,
+} from '../src/contracts/contract-document';
 import { mergeClauses } from '../src/contracts/contracts.service';
-import { contractTextFontCss } from '../src/pdf/pdf.service';
-import { sniffContentType } from '../src/files/files.service';
+import { PdfService, contractTextFontCss } from '../src/pdf/pdf.service';
+import { sniffContentType, validateRenderableUpload } from '../src/files/files.service';
 import { canonicalJson, sha256Hex } from '../src/versioning/versioning.service';
+import { PDFDocument } from 'pdf-lib';
 
 const BASE = {
   DATABASE_URL: 'postgres://x',
@@ -172,6 +177,12 @@ describe('clause rules', () => {
       logoPosition: 'start',
       backgroundKind: 'none',
       backgroundFileId: null,
+      backgroundFit: 'cover',
+      contentSafeAreaTopMm: 27,
+      contentSafeAreaBottomMm: null,
+      contentSafeAreaStartMm: null,
+      contentSafeAreaEndMm: null,
+      contentBackdrop: 40,
       marginTopMm: 20,
       marginBottomMm: 20,
       marginStartMm: 18,
@@ -184,7 +195,7 @@ describe('clause rules', () => {
       stampPosition: 'end',
       stampWidthMm: 35,
     };
-    const html = contractHtml({
+    const input: RenderInput = {
       snapshot: {
         contractTypeId: crypto.randomUUID(),
         typeNameEn: 'Player contract',
@@ -207,7 +218,12 @@ describe('clause rules', () => {
       settings,
       assets: { logo: null, stamp: null },
       approval: null,
-    });
+      partyDetails: {
+        preferredName: '<Player>',
+        bankAccountNumber: 'private-account-number',
+      },
+    };
+    const html = contractHtml(input);
     expect(html).toContain(
       "--contract-font-family:'Noto Kufi Arabic';--contract-font-weight:800;--contract-text-color:#1C2321",
     );
@@ -215,6 +231,10 @@ describe('clause rules', () => {
     expect(html).toContain('font-weight:var(--contract-font-weight)');
     expect(html).toContain('lang="ar"');
     expect(html).toContain('lang="en"');
+    expect(html).toContain('background-color:rgba(255,255,255,0.4)');
+    expect(html).toContain('&lt;Player&gt;');
+    expect(html).not.toContain('private-account-number');
+    expect(contractMargins(input).top).toBe('27mm');
   });
 
   test('origin and required flag come from the stored version; new clauses are custom and optional', () => {
@@ -293,5 +313,58 @@ describe('fingerprints and file sniffing', () => {
       sniffContentType(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>')),
     ).toBeNull();
     expect(sniffContentType(Buffer.from('<html><script>'))).toBeNull();
+  });
+
+  test('PNG, JPEG and PDF uploads must be structurally readable', async () => {
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    expect(await validateRenderableUpload(png, 'image/png')).toBe(true);
+    const oversizedPng = Buffer.from(png);
+    oversizedPng.writeUInt32BE(50_000, 16);
+    expect(await validateRenderableUpload(oversizedPng, 'image/png')).toBe(false);
+    expect(
+      await validateRenderableUpload(
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        'image/png',
+      ),
+    ).toBe(false);
+    expect(await validateRenderableUpload(Buffer.from([0xff, 0xd8, 0xff]), 'image/jpeg')).toBe(
+      false,
+    );
+
+    const pdf = await PDFDocument.create();
+    pdf.addPage();
+    expect(await validateRenderableUpload(Buffer.from(await pdf.save()), 'application/pdf')).toBe(
+      true,
+    );
+    expect(await validateRenderableUpload(Buffer.from('%PDF-1.7\n'), 'application/pdf')).toBe(
+      false,
+    );
+  });
+
+  test('an unreadable PDF underlay falls back to the generated contract PDF', async () => {
+    const source = await PDFDocument.create();
+    source.addPage();
+    const expected = Buffer.from(await source.save());
+    const service = new PdfService(loadEnv(BASE));
+    const fakePage = {
+      setRequestInterception: async () => {},
+      on: () => {},
+      setContent: async () => {},
+      evaluate: async () => {},
+      pdf: async () => expected,
+      close: async () => {},
+    };
+    Object.defineProperty(service, 'getBrowser', {
+      value: async () => ({ newPage: async () => fakePage }),
+    });
+
+    const actual = await service.render('<html></html>', {
+      margin: { top: '20mm', bottom: '20mm', left: '18mm', right: '18mm' },
+      underlay: { data: Buffer.from('%PDF-1.7\n'), contentType: 'application/pdf' },
+    });
+    expect(actual).toEqual(expected);
   });
 });

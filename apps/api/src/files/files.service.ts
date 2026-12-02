@@ -12,6 +12,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { FILE_LIMITS, type FileKind, type StoredFileDto } from '@esports/shared';
 import { and, eq } from 'drizzle-orm';
+import { PDFDocument } from 'pdf-lib';
 import { AppError, Errors } from '../common/errors.js';
 import { DB, type Database, type DbOrTx } from '../db/client.js';
 import { storedFiles } from '../db/schema-contracts.js';
@@ -51,6 +52,47 @@ const toDto = (
   createdAt: f.createdAt.toISOString(),
 });
 
+export async function validateRenderableUpload(
+  data: Buffer,
+  contentType: string,
+): Promise<boolean> {
+  try {
+    if (contentType === 'application/pdf') {
+      const pdf = await PDFDocument.load(data);
+      return pdf.getPageCount() > 0;
+    }
+    if (contentType === 'image/png' || contentType === 'image/jpeg') {
+      if (contentType === 'image/png') {
+        if (
+          data.length < 24 ||
+          data.subarray(12, 16).toString('ascii') !== 'IHDR' ||
+          !validImageDimensions(data.readUInt32BE(16), data.readUInt32BE(20))
+        )
+          return false;
+      }
+      const pdf = await PDFDocument.create();
+      const image =
+        contentType === 'image/png' ? await pdf.embedPng(data) : await pdf.embedJpg(data);
+      return validImageDimensions(image.width, image.height);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function validImageDimensions(width: number, height: number) {
+  return (
+    Number.isInteger(width) &&
+    Number.isInteger(height) &&
+    width > 0 &&
+    height > 0 &&
+    width <= 10_000 &&
+    height <= 10_000 &&
+    width * height <= 50_000_000
+  );
+}
+
 @Injectable()
 export class FilesService {
   constructor(@Inject(DB) private readonly db: Database) {}
@@ -82,6 +124,16 @@ export class FilesService {
     // Backgrounds are composited with pdf-lib, which reads PNG, JPEG and PDF (not WebP).
     if (kind === 'background' && actual === 'image/webp')
       throw new AppError('unsupported_file_type', 415, 'Backgrounds must be PNG, JPEG or PDF');
+    if (
+      ['image/png', 'image/jpeg', 'application/pdf'].includes(actual) &&
+      !(await validateRenderableUpload(data, actual))
+    ) {
+      throw new AppError(
+        'unsupported_file_type',
+        415,
+        'The uploaded file is invalid or unreadable',
+      );
+    }
     return this.put(this.db, organizationId, userId, kind, actual, data);
   }
 

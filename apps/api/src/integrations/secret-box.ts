@@ -13,20 +13,12 @@ const VERSION = 'v1';
 export class SecretBox {
   private readonly key: Buffer;
 
-  constructor(material: { encryptionKey?: string; sessionSecret: string }) {
+  /** A purpose derives a separate key while preserving the original integrations key by default. */
+  constructor(material: { encryptionKey?: string; sessionSecret: string; purpose?: string }) {
+    const info = `${material.purpose ?? 'integrations-secret-box'}/v1`;
     this.key = material.encryptionKey
-      ? Buffer.from(
-          hkdfSync('sha256', material.encryptionKey, '', 'integrations-secret-box/v1', 32),
-        )
-      : Buffer.from(
-          hkdfSync(
-            'sha256',
-            material.sessionSecret,
-            'esports-platform',
-            'integrations-secret-box/v1',
-            32,
-          ),
-        );
+      ? Buffer.from(hkdfSync('sha256', material.encryptionKey, '', info, 32))
+      : Buffer.from(hkdfSync('sha256', material.sessionSecret, 'esports-platform', info, 32));
   }
 
   seal(value: Record<string, unknown>, aad: string): string {

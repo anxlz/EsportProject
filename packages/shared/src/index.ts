@@ -5,3 +5,5 @@ export * from './finance/index.js';
 export * from './contracts/index.js';
 export * from './assistants/index.js';
 export * from './meetings/index.js';
+export * from './overview/index.js';
+export * from './work/index.js';

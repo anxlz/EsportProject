@@ -5,6 +5,8 @@
  * Layout (A4): letterhead (logo, legal name, header text) and footer repeat on every page via a
  * table header/footer group; the page border and the draft watermark use fixed positioning,
  * which Chromium repeats per page; a background image/PDF is composited beneath by PdfService.
+ * Drafts use current document settings; approved versions render with the settings snapshot saved
+ * on their approval request, preserving the reviewed layout and immutable uploaded assets.
  * Bilingual documents put English and Arabic side by side; Arabic text is right-to-left.
  * All user content is HTML-escaped.
  */
@@ -22,6 +24,9 @@ import {
   contractTextStyleCss,
   contractTextStyleSchema,
   DEFAULT_CONTRACT_TEXT_STYLE,
+  CONTRACT_PARTY_FIELD_REGISTRY,
+  CONTRACT_PARTY_PERSONAL_FIELDS,
+  type ContractPartyDetails,
   type MergeContext,
   mergeValues,
 } from '@esports/shared';
@@ -53,6 +58,7 @@ export interface RenderInput {
    */
   mode?: 'print' | 'screen';
   background?: { data: Buffer; contentType: string } | null;
+  partyDetails?: ContractPartyDetails;
 }
 
 const dataUri = (f: { data: Buffer; contentType: string }) =>
@@ -121,6 +127,22 @@ function particularRows(input: RenderInput, loc: ContractLocale): [string, strin
         .filter(Boolean)
         .join(' '),
     ]);
+  const existingRecipientFields: Partial<Record<string, string | null | undefined>> = {
+    nationality: r.nationality,
+    dateOfBirth: r.dateOfBirth,
+    email: r.email,
+    phone: r.phone,
+    address: r.address,
+  };
+  for (const field of CONTRACT_PARTY_PERSONAL_FIELDS) {
+    const value = input.partyDetails?.[field];
+    if (!value || existingRecipientFields[field]) continue;
+    const meta = CONTRACT_PARTY_FIELD_REGISTRY[field];
+    rows.push([
+      loc === 'ar' ? meta.labelAr : meta.labelEn,
+      field === 'dateOfBirth' ? formatIsoDate(value, loc) : value,
+    ]);
+  }
   if (input.snapshot.teamName) rows.push([L.team, input.snapshot.teamName]);
   if (input.snapshot.gameName) rows.push([L.game, input.snapshot.gameName]);
   if (d.role) rows.push([L.role, d.role]);
@@ -297,7 +319,7 @@ export function contractHtml(input: RenderInput): string {
   const m = contractMargins(input);
   const screenBg =
     screen && input.background && input.background.contentType.startsWith('image/')
-      ? `background-image:url(${dataUri(input.background)});background-size:210mm 297mm;background-repeat:repeat-y;`
+      ? `background-image:url(${dataUri(input.background)});background-size:${s.backgroundFit};background-position:center top;background-repeat:repeat-y;`
       : '';
   const screenCss = screen
     ? `html{background:#e6e8eb}body{padding:16px 0}
@@ -317,6 +339,7 @@ export function contractHtml(input: RenderInput): string {
   body{margin:0}
 table.frame{width:100%;border-collapse:collapse}
 table.frame>thead>tr>td,table.frame>tfoot>tr>td{padding:0}
+table.frame>tbody>tr>td{background-color:rgba(255,255,255,${s.contentBackdrop / 100})}
 .nw{white-space:nowrap}
 .bordered table.frame>*>tr>td{padding-left:5mm;padding-right:5mm}
 .bordered .letterhead{padding-top:4mm}
@@ -359,11 +382,13 @@ ${s.pageBorder ? '<div class="border"></div>' : ''}${watermark}
 <table class="frame"><thead><tr><td><div class="letterhead pos-${s.logoPosition}">${logo}${orgNames}${headerTexts}</div></td></tr></thead>
 <tfoot><tr><td><div class="foot">${footerTexts}${footerIds ? `<div dir="ltr">${footerIds}</div>` : ''}</div></td></tr></tfoot>
 <tbody><tr><td>
+<div class="content">
 ${title}<div class="number" dir="ltr">${esc(input.contractNumber)}</div>
 <section>${heading('particulars')}${particulars}</section>
 <section>${heading('clauses')}${clauses}</section>
 ${approval}
 ${signatures}
+</div>
 </td></tr></tbody></table>${screen ? '</div>' : ''}
 </body></html>`;
 }
@@ -372,11 +397,11 @@ ${signatures}
 export function contractMargins(input: RenderInput) {
   const s = input.settings;
   const rtl = input.snapshot.details.language === 'ar';
-  const start = `${s.marginStartMm}mm`;
-  const end = `${s.marginEndMm}mm`;
+  const start = `${Math.max(s.marginStartMm, s.contentSafeAreaStartMm ?? 0)}mm`;
+  const end = `${Math.max(s.marginEndMm, s.contentSafeAreaEndMm ?? 0)}mm`;
   return {
-    top: `${s.marginTopMm}mm`,
-    bottom: `${s.marginBottomMm}mm`,
+    top: `${Math.max(s.marginTopMm, s.contentSafeAreaTopMm ?? 0)}mm`,
+    bottom: `${Math.max(s.marginBottomMm, s.contentSafeAreaBottomMm ?? 0)}mm`,
     left: rtl ? end : start,
     right: rtl ? start : end,
   };

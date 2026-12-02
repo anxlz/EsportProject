@@ -20,6 +20,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
   type IncomingWebhookCreateInput,
+  type AssignmentNotificationCreateInput,
   incomingWebhookPayloadSchema,
   type MeetingCreateInput,
   type OutgoingWebhookCreateInput,
@@ -162,6 +163,35 @@ export async function assertPublicUrl(raw: string, allowPrivate: boolean): Promi
   return url;
 }
 
+export async function assertAssignmentWebhookUrl(provider: string, raw: string): Promise<URL> {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new AppError('url_not_allowed', 400, 'Not a valid URL');
+  }
+  const valid =
+    provider === 'slack'
+      ? url.hostname === 'hooks.slack.com' &&
+        /^\/services\/[A-Za-z0-9/_-]+$/.test(url.pathname) &&
+        !url.search &&
+        !url.hash
+      : provider === 'discord' &&
+        (url.hostname === 'discord.com' || url.hostname === 'discordapp.com') &&
+        /^\/api\/webhooks\/\d+\/[A-Za-z0-9._-]+\/?$/.test(url.pathname) &&
+        !url.search &&
+        !url.hash;
+  if (!valid)
+    throw new IntegrationError(
+      'permanent',
+      'invalid_webhook',
+      `Enter a valid ${provider} incoming webhook URL`,
+    );
+  return assertPublicUrl(raw, false).catch((e: AppError) => {
+    throw new IntegrationError('permanent', 'url_not_allowed', e.message);
+  });
+}
+
 export function eventTypeFor(change: MeetingChange): WebhookEventType {
   switch (change.type) {
     case 'created':
@@ -251,6 +281,39 @@ export class WebhooksService {
     });
     await this.connections.log(c, 'info', 'connected', 'Incoming webhook endpoint created.');
     return { connection: (await this.connections.byId(c.id))!, secret };
+  }
+
+  async createAssignmentNotification(ctx: TenantContext, input: AssignmentNotificationCreateInput) {
+    const url = await this.assignmentUrl(input.provider, input.url);
+    const c = await this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(integrationConnections)
+        .values({
+          organizationId: ctx.organizationId,
+          provider: input.provider,
+          name: input.name,
+          ownerUserId: ctx.user.id,
+          personal: false,
+          config: {},
+        })
+        .returning();
+      await this.connections.setSecrets(row!, { webhookUrl: url.toString() }, tx);
+      await this.audit.fromCtx(
+        ctx,
+        'integration.connected',
+        { type: 'integration', id: row!.id },
+        { provider: input.provider, host: url.host },
+        tx,
+      );
+      return row!;
+    });
+    await this.connections.log(
+      c,
+      'info',
+      'connected',
+      `${input.provider} assignment notifications connected.`,
+    );
+    return this.connections.toDto((await this.connections.byId(c.id))!);
   }
 
   async rotate(c: ConnectionRow) {
@@ -384,6 +447,102 @@ export class WebhooksService {
       `Endpoint answered ${res.status}`,
       retryAfter ?? undefined,
       res.status,
+    );
+  }
+
+  private async assignmentUrl(provider: string, raw: string): Promise<URL> {
+    return assertAssignmentWebhookUrl(provider, raw);
+  }
+
+  /** Assignment notifications use the same durable integration queue and retry policy. */
+  async deliverAssignment(c: ConnectionRow, job: JobRow): Promise<void> {
+    const provider = c.provider;
+    const { webhookUrl } = this.connections.secrets<{ webhookUrl?: string }>(c);
+    if ((provider !== 'slack' && provider !== 'discord') || !webhookUrl)
+      throw new IntegrationError('auth', 'no_secret', 'The assignment webhook is not configured');
+    const url = await this.assignmentUrl(provider, webhookUrl);
+    const data = job.payload as {
+      taskTitle?: string;
+      projectName?: string | null;
+      assigneeName?: string | null;
+      dueDate?: string | null;
+      taskUrl?: string;
+    };
+    const text = [
+      `Task assigned: ${String(data.taskTitle ?? 'Untitled task').slice(0, 200)}`,
+      data.assigneeName ? `Assignee: ${String(data.assigneeName).slice(0, 100)}` : null,
+      data.projectName ? `Project: ${String(data.projectName).slice(0, 100)}` : null,
+      data.dueDate ? `Due: ${String(data.dueDate).slice(0, 30)}` : null,
+      data.taskUrl ? String(data.taskUrl).slice(0, 500) : null,
+    ]
+      .filter(Boolean)
+      .join('\n');
+    const safeSlackText = text.replace(/<!/g, '&lt;!').replace(/<@/g, '&lt;@');
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        redirect: 'manual',
+        headers: { 'content-type': 'application/json', 'user-agent': 'EsportsPlatform/1.0' },
+        body: JSON.stringify(
+          provider === 'slack'
+            ? { text: safeSlackText }
+            : { content: text, allowed_mentions: { parse: [] } },
+        ),
+        signal: AbortSignal.timeout(Math.min(this.env.INTEGRATIONS_TIMEOUT_MS, 15_000)),
+      });
+      await response.text().catch(() => '');
+    } catch (e) {
+      throw new IntegrationError(
+        'retryable',
+        'network',
+        `The ${provider} webhook could not be reached (${(e as Error).name})`,
+      );
+    }
+    if (response.status >= 200 && response.status < 300) {
+      await this.connections.log(
+        c,
+        'info',
+        'delivered',
+        `Assignment notification delivered (${response.status}).`,
+        {
+          detail: { provider, attempt: job.attempts },
+        },
+      );
+      return;
+    }
+    const retryAfter = parseRetryAfter(response.headers.get('retry-after'));
+    await this.connections.log(
+      c,
+      'warn',
+      'delivery_failed',
+      `${provider} answered ${response.status}.`,
+      {
+        detail: { provider, status: response.status },
+      },
+    );
+    if ([401, 403, 404, 410].includes(response.status))
+      throw new IntegrationError(
+        'auth',
+        'webhook_rejected',
+        `${provider} rejected the incoming webhook credentials (${response.status})`,
+        undefined,
+        response.status,
+      );
+    if (response.status >= 400 && response.status < 500 && response.status !== 408)
+      throw new IntegrationError(
+        'permanent',
+        'delivery_failed',
+        `${provider} rejected the assignment notification (${response.status})`,
+        undefined,
+        response.status,
+      );
+    throw new IntegrationError(
+      response.status === 429 ? 'rate_limited' : 'retryable',
+      'delivery_failed',
+      `${provider} answered ${response.status}`,
+      retryAfter ?? undefined,
+      response.status,
     );
   }
 

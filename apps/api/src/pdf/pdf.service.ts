@@ -166,10 +166,35 @@ export interface PdfOptions {
   margin: { top: string; bottom: string; left: string; right: string };
   /** Small footer line printed by Chromium on every page (page numbers). Digits/Latin only. */
   footerTemplate?: string;
-  underlay?: { data: Buffer; contentType: string } | null;
+  underlay?: {
+    data: Buffer;
+    contentType: string;
+    fit?: 'cover' | 'contain';
+  } | null;
 }
 
 const A4 = { width: 595.28, height: 841.89 }; // points
+
+function fittedBox(
+  sourceWidth: number,
+  sourceHeight: number,
+  targetWidth: number,
+  targetHeight: number,
+  fit: 'cover' | 'contain',
+) {
+  const scale =
+    fit === 'cover'
+      ? Math.max(targetWidth / sourceWidth, targetHeight / sourceHeight)
+      : Math.min(targetWidth / sourceWidth, targetHeight / sourceHeight);
+  const width = sourceWidth * scale;
+  const height = sourceHeight * scale;
+  return {
+    x: (targetWidth - width) / 2,
+    y: (targetHeight - height) / 2,
+    width,
+    height,
+  };
+}
 
 @Injectable()
 export class PdfService implements OnModuleDestroy {
@@ -224,31 +249,54 @@ export class PdfService implements OnModuleDestroy {
     } finally {
       await page.close().catch(() => undefined);
     }
-    return opts.underlay ? this.withUnderlay(Buffer.from(pdf), opts.underlay) : Buffer.from(pdf);
+    if (!opts.underlay) return Buffer.from(pdf);
+    try {
+      return await this.withUnderlay(Buffer.from(pdf), opts.underlay);
+    } catch (err) {
+      this.log.warn(`Contract background could not be composited; generating PDF without it: ${err instanceof Error ? err.message : 'unknown error'}`);
+      return Buffer.from(pdf);
+    }
   }
 
   /** Draws the background (image, or a PDF's first page) full-bleed beneath every page. */
-  private async withUnderlay(content: Buffer, underlay: { data: Buffer; contentType: string }) {
+  private async withUnderlay(
+    content: Buffer,
+    underlay: { data: Buffer; contentType: string; fit?: 'cover' | 'contain' },
+  ) {
     const { PDFDocument } = await import('pdf-lib');
     const out = await PDFDocument.create();
     const src = await PDFDocument.load(content);
     const pages = await out.embedPdf(src, src.getPageIndices());
-    let draw: (p: ReturnType<typeof out.addPage>) => void;
+    let backgroundWidth = A4.width;
+    let backgroundHeight = A4.height;
+    let drawBackground: (p: ReturnType<typeof out.addPage>, width: number, height: number) => void;
     if (underlay.contentType === 'application/pdf') {
       const bgDoc = await PDFDocument.load(underlay.data, { ignoreEncryption: false });
       const [bg] = await out.embedPdf(bgDoc, [0]);
-      draw = (p) => p.drawPage(bg!, { x: 0, y: 0, width: A4.width, height: A4.height });
+      backgroundWidth = bg!.width;
+      backgroundHeight = bg!.height;
+      drawBackground = (p, width, height) => {
+        const box = fittedBox(backgroundWidth, backgroundHeight, width, height, underlay.fit ?? 'cover');
+        p.drawPage(bg!, { x: box.x, y: box.y, width: box.width, height: box.height });
+      };
     } else {
       const img =
         underlay.contentType === 'image/png'
           ? await out.embedPng(underlay.data)
           : await out.embedJpg(underlay.data);
-      draw = (p) => p.drawImage(img, { x: 0, y: 0, width: A4.width, height: A4.height });
+      backgroundWidth = img.width;
+      backgroundHeight = img.height;
+      drawBackground = (p, width, height) => {
+        const box = fittedBox(backgroundWidth, backgroundHeight, width, height, underlay.fit ?? 'cover');
+        p.drawImage(img, { x: box.x, y: box.y, width: box.width, height: box.height });
+      };
     }
-    for (const content of pages) {
-      const p = out.addPage([A4.width, A4.height]);
-      draw(p);
-      p.drawPage(content, { x: 0, y: 0, width: A4.width, height: A4.height });
+    for (let i = 0; i < pages.length; i++) {
+      const sourcePage = src.getPage(i);
+      const { width, height } = sourcePage.getSize();
+      const p = out.addPage([width, height]);
+      drawBackground(p, width, height);
+      p.drawPage(pages[i]!, { x: 0, y: 0, width, height });
     }
     return Buffer.from(await out.save());
   }

@@ -135,6 +135,8 @@ export function useIntegrations() {
     queryKey: ['integrations'],
     queryFn: () =>
       api<{ providers: IntegrationProvidersDto; connections: IntegrationDto[] }>('/integrations'),
+    refetchInterval: (query) =>
+      query.state.data?.connections.some((connection) => connection.pendingJobs > 0) ? 5000 : false,
   });
 }
 

@@ -44,6 +44,8 @@ the full audit trail in order, with actors.
 - Same tenancy rules as before.
 - The database enforces: one open request per contract, a reason on every rejection, a stored document on every approval, and that a roster member belongs to the contract's team.
 
+Contract Party Details use `contract_party_details` (migration 0020): personal and sensitive fields are separately encrypted, sensitive values require `contracts.view_party_sensitive`, and sensitive values are never rendered into PDFs. `DOCUMENT_ENCRYPTION_KEY` is required in production and protects these blobs with a purpose-specific key.
+
 **Permissions**:
 
 - New: `contracts.view/create/edit/export/approve` (team-scopable) and `contracts.manage_templates` (Owner-only).

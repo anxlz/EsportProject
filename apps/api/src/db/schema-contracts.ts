@@ -24,6 +24,7 @@ import {
   DEFAULT_CONTRACT_TEXT_STYLE,
   type ContractSnapshot,
   type ContractTextStyle,
+  type DocumentSettingsDto,
   type TerminationReasonCode,
   type TerminationStatus,
 } from '@esports/shared';
@@ -112,6 +113,12 @@ export const documentSettings = appSchema.table(
     logoPosition: text('logo_position').notNull().default('start'),
     backgroundKind: text('background_kind').notNull().default('none'),
     backgroundFileId: uuid('background_file_id'),
+    backgroundFit: text('background_fit').notNull().default('cover'),
+    contentSafeAreaTopMm: integer('content_safe_area_top_mm'),
+    contentSafeAreaBottomMm: integer('content_safe_area_bottom_mm'),
+    contentSafeAreaStartMm: integer('content_safe_area_start_mm'),
+    contentSafeAreaEndMm: integer('content_safe_area_end_mm'),
+    contentBackdrop: integer('content_backdrop').notNull().default(0),
     marginTopMm: integer('margin_top_mm').notNull().default(20),
     marginBottomMm: integer('margin_bottom_mm').notNull().default(20),
     marginStartMm: integer('margin_start_mm').notNull().default(18),
@@ -272,6 +279,38 @@ export const contracts = appSchema.table(
   ],
 );
 
+/** Party details are encrypted in separate personal and sensitive blobs, never in contract snapshots. */
+export const contractPartyDetails = appSchema.table(
+  'contract_party_details',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizationId: uuid('organization_id').notNull(),
+    contractId: uuid('contract_id').notNull(),
+    personalData: text('personal_data'),
+    sensitiveData: text('sensitive_data'),
+    updatedByUserId: uuid('updated_by_user_id').references(() => users.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('contract_party_details_org_id_unique').on(t.organizationId, t.id),
+    unique('contract_party_details_contract_unique').on(t.organizationId, t.contractId),
+    foreignKey({
+      name: 'contract_party_details_contract_fk',
+      columns: [t.organizationId, t.contractId],
+      foreignColumns: [contracts.organizationId, contracts.id],
+    }).onDelete('cascade'),
+    check(
+      'contract_party_details_personal_ciphertext',
+      sql`${t.personalData} is null or ${t.personalData} like 'v1.%'`,
+    ),
+    check(
+      'contract_party_details_sensitive_ciphertext',
+      sql`${t.sensitiveData} is null or ${t.sensitiveData} like 'v1.%'`,
+    ),
+  ],
+);
+
 export const contractTerminations = appSchema.table(
   'contract_terminations',
   {
@@ -389,6 +428,7 @@ export const approvalRequests = appSchema.table(
     selfApproved: boolean('self_approved').notNull().default(false),
     documentFileId: uuid('document_file_id'),
     documentSha256: text('document_sha256'),
+    documentSettingsSnapshot: jsonb('document_settings_snapshot').$type<DocumentSettingsDto>(),
   },
   (t) => [
     unique('approval_requests_org_id_unique').on(t.organizationId, t.id),

@@ -2,8 +2,8 @@
  * Setting up and managing integrations, and verifying what providers send us.
  *
  * Who manages what: personal connections (Google Calendar, Obsidian) only by their owner;
- * organization connections (Notion, webhooks) by holders of `integrations.manage`. Anything
- * else answers 404, like other out-of-scope records.
+ * organization connections (Notion, webhooks, Slack and Discord) by holders of
+ * `integrations.manage`. Anything else answers 404, like other out-of-scope records.
  */
 import { Inject, Injectable } from '@nestjs/common';
 import type {
@@ -29,7 +29,11 @@ import { type Env, ENV } from '../config/env.js';
 import { REDIS } from '../core/core.module.js';
 import { DB, type Database } from '../db/client.js';
 import { teams } from '../db/schema.js';
-import { integrationConnections, integrationEvents, integrationLinks } from '../db/schema-meetings.js';
+import {
+  integrationConnections,
+  integrationEvents,
+  integrationLinks,
+} from '../db/schema-meetings.js';
 import { type ConnectionRow, ConnectionsService } from './connections.service.js';
 import { IntegrationError } from './errors.js';
 import { JobsService } from './jobs.service.js';
@@ -45,6 +49,7 @@ interface GoogleOAuthState {
   organizationId: string;
   nonceHash: string;
   input: GoogleConnectInput;
+  connectionId?: string;
 }
 
 @Injectable()
@@ -354,7 +359,13 @@ export class IntegrationsService {
           ne(integrationConnections.status, 'disconnected'),
         ),
       );
-    if (existing.length) throw Errors.conflict('conflict', 'Google Calendar is already connected');
+    if (input.drive ? !existing.length : existing.length)
+      throw Errors.conflict(
+        'conflict',
+        input.drive
+          ? 'Connect Google Calendar before enabling Drive and Sheets'
+          : 'Google Calendar is already connected',
+      );
     const state = randomToken(24);
     const nonce = randomToken(24);
     const value: GoogleOAuthState = {
@@ -362,9 +373,10 @@ export class IntegrationsService {
       organizationId: ctx.organizationId,
       nonceHash: sha256(nonce),
       input,
+      ...(input.drive ? { connectionId: existing[0]!.id } : {}),
     };
     await this.redis.set(`oauth:google:${state}`, JSON.stringify(value), 'EX', OAUTH_TTL_SECONDS);
-    return { url: this.google.authUrl(state), nonce };
+    return { url: this.google.authUrl(state, input.drive), nonce };
   }
 
   /** Returns the dashboard path to go back to (with ?connected= or ?error=). */
@@ -388,6 +400,47 @@ export class IntegrationsService {
       secrets = await this.google.exchangeCode(p.code);
     } catch {
       return back('error=integration_unavailable');
+    }
+    if (state.connectionId) {
+      const existing = await this.connections.byId(state.connectionId);
+      if (
+        !existing ||
+        existing.organizationId !== ctx.organizationId ||
+        existing.ownerUserId !== ctx.user.id ||
+        existing.provider !== 'google_calendar' ||
+        existing.status === 'disconnected'
+      )
+        return back('error=oauth_state_invalid');
+      await this.db.transaction(async (tx) => {
+        await this.connections.setSecrets(existing, secrets, tx);
+        await tx
+          .update(integrationConnections)
+          .set({
+            config: { ...(existing.config as Record<string, unknown>), driveEnabled: true },
+            status: 'active',
+            lastErrorCode: null,
+            lastErrorMessage: null,
+            lastErrorAt: null,
+            consecutiveFailures: 0,
+            failureNotifiedAt: null,
+            updatedAt: new Date(this.now()),
+          })
+          .where(eq(integrationConnections.id, existing.id));
+        await this.audit.fromCtx(
+          ctx,
+          'integration.updated',
+          { type: 'integration', id: existing.id },
+          { provider: 'google_calendar', changed: ['drive_enabled'] },
+          tx,
+        );
+      });
+      await this.connections.log(
+        existing,
+        'info',
+        'settings_changed',
+        'Google Drive and Sheets access enabled.',
+      );
+      return back('connected=google_drive');
     }
     const c = await this.db.transaction(async (tx) => {
       const [row] = await tx
@@ -431,6 +484,46 @@ export class IntegrationsService {
     });
     await this.fullSync(c);
     return back('connected=google_calendar');
+  }
+
+  async linkGoogleDrive(ctx: TenantContext, id: string) {
+    const c = await this.manageable(ctx, id);
+    if (c.provider !== 'google_calendar')
+      throw Errors.validation([{ path: 'id', message: 'not_applicable', code: 'custom' }]);
+    if (c.status !== 'active' || c.paused)
+      throw new AppError('integration_unavailable', 409, 'Resume or reconnect Google first');
+    if ((c.config as { driveEnabled?: boolean }).driveEnabled !== true)
+      throw new AppError(
+        'integration_not_configured',
+        409,
+        'Enable Google Drive and Sheets access first',
+      );
+    if (!(c.config as { driveFolderId?: string }).driveFolderId)
+      await this.jobs.enqueue({
+        organizationId: c.organizationId,
+        connectionId: c.id,
+        kind: 'create_drive_folder',
+        dedupeKey: 'drive_folder',
+      });
+    return this.connections.toDto(c);
+  }
+
+  async exportGoogleSheets(ctx: TenantContext, id: string) {
+    const c = await this.manageable(ctx, id);
+    if (c.provider !== 'google_calendar')
+      throw Errors.validation([{ path: 'id', message: 'not_applicable', code: 'custom' }]);
+    if (c.status !== 'active' || c.paused)
+      throw new AppError('integration_unavailable', 409, 'Resume or reconnect Google first');
+    const cfg = c.config as { driveEnabled?: boolean; driveFolderId?: string };
+    if (cfg.driveEnabled !== true || !cfg.driveFolderId)
+      throw new AppError('integration_not_configured', 409, 'Link Google Drive before exporting');
+    await this.jobs.enqueue({
+      organizationId: c.organizationId,
+      connectionId: c.id,
+      kind: 'export_sheets',
+      dedupeKey: `export_sheets:${new Date(this.now()).toISOString().slice(0, 10)}`,
+    });
+    return this.connections.toDto(c);
   }
 
   // ---------------------------------------------------------------- Notion

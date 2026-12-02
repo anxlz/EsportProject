@@ -75,6 +75,8 @@ import {
   PAGE_NUMBER_FOOTER,
   type RenderInput,
 } from './contract-document.js';
+import type { ContractPartyDetails } from '@esports/shared';
+import { ContractPartyDetailsService } from './contract-party-details.service.js';
 import { ContractTypesService } from './contract-types.service.js';
 import { DocumentSettingsService } from './document-settings.service.js';
 import { renderGuard } from './http.js';
@@ -129,6 +131,7 @@ export class ContractsService {
     private readonly pdf: PdfService,
     private readonly types: ContractTypesService,
     private readonly settings: DocumentSettingsService,
+    private readonly partyDetails: ContractPartyDetailsService,
   ) {}
 
   // ---------------------------------------------------------------- permissions
@@ -726,8 +729,17 @@ export class ContractsService {
       version: version.version,
       sha256: version.sha256,
     };
+    const settingsSnapshot = await this.settings.get(ctx.organizationId);
+    const partyDetails = await this.partyDetails.forDocument(ctx.organizationId, id);
     const pdf = await renderGuard(() =>
-      this.renderPdf(ctx.organizationId, c.row.number, version.snapshot, approval),
+      this.renderPdf(
+        ctx.organizationId,
+        c.row.number,
+        version.snapshot,
+        approval,
+        settingsSnapshot,
+        partyDetails,
+      ),
     );
     const selfApproved = req.requestedByUserId === ctx.user.id;
 
@@ -757,6 +769,7 @@ export class ContractsService {
           selfApproved,
           documentFileId: file.id,
           documentSha256: file.sha256,
+          documentSettingsSnapshot: settingsSnapshot,
         })
         .where(eq(approvalRequests.id, req.id));
       await tx
@@ -856,8 +869,13 @@ export class ContractsService {
     snapshot: ContractSnapshot,
     approval: ApprovalInfo | null,
     mode: 'print' | 'screen',
-  ): Promise<{ input: RenderInput; underlay: { data: Buffer; contentType: string } | null }> {
-    const s = await this.settings.get(organizationId);
+    settingsSnapshot?: DocumentSettingsDto | null,
+    partyDetails?: ContractPartyDetails,
+  ): Promise<{
+    input: RenderInput;
+    underlay: { data: Buffer; contentType: string; fit?: 'cover' | 'contain' } | null;
+  }> {
+    const s = settingsSnapshot ?? (await this.settings.get(organizationId));
     const { assets, background } = await this.settings.assets(organizationId, s);
     const styledSnapshot = {
       ...snapshot,
@@ -872,8 +890,9 @@ export class ContractsService {
         approval,
         mode,
         background,
+        partyDetails,
       },
-      underlay: background,
+      underlay: background ? { ...background, fit: s.backgroundFit } : null,
     };
   }
 
@@ -882,6 +901,8 @@ export class ContractsService {
     number: string,
     snapshot: ContractSnapshot,
     approval: ApprovalInfo | null,
+    settingsSnapshot?: DocumentSettingsDto | null,
+    partyDetails?: ContractPartyDetails,
   ): Promise<Buffer> {
     const { input, underlay } = await this.renderInput(
       organizationId,
@@ -889,6 +910,8 @@ export class ContractsService {
       snapshot,
       approval,
       'print',
+      settingsSnapshot,
+      partyDetails,
     );
     return this.pdf.render(contractHtml(input), {
       margin: contractMargins(input),
@@ -902,10 +925,17 @@ export class ContractsService {
     organizationId: string,
     contractId: string,
     version: VersionRecord<ContractSnapshot>,
-  ): Promise<ApprovalInfo | null> {
+  ): Promise<{
+    approval: ApprovalInfo;
+    settingsSnapshot: DocumentSettingsDto | null;
+  } | null> {
     const decider = alias(users, 'decider');
     const [r] = await this.db
-      .select({ decidedAt: approvalRequests.decidedAt, name: decider.displayName })
+      .select({
+        decidedAt: approvalRequests.decidedAt,
+        name: decider.displayName,
+        settingsSnapshot: approvalRequests.documentSettingsSnapshot,
+      })
       .from(approvalRequests)
       .leftJoin(decider, eq(decider.id, approvalRequests.decidedByUserId))
       .where(
@@ -918,10 +948,13 @@ export class ContractsService {
       );
     return r?.decidedAt
       ? {
-          approverName: r.name ?? '',
-          approvedAt: r.decidedAt,
-          version: version.version,
-          sha256: version.sha256,
+          approval: {
+            approverName: r.name ?? '',
+            approvedAt: r.decidedAt,
+            version: version.version,
+            sha256: version.sha256,
+          },
+          settingsSnapshot: r.settingsSnapshot,
         }
       : null;
   }
@@ -940,13 +973,15 @@ export class ContractsService {
   async previewHtml(ctx: TenantContext, id: string, version?: number): Promise<string> {
     const c = await this.loadVisible(ctx, id);
     const v = await this.versionOrLatest(ctx, id, version);
-    const approval = await this.approvalFor(ctx.organizationId, id, v);
+    const approved = await this.approvalFor(ctx.organizationId, id, v);
     const { input } = await this.renderInput(
       ctx.organizationId,
       c.row.number,
       v.snapshot,
-      approval,
+      approved?.approval ?? null,
       'screen',
+      approved?.settingsSnapshot,
+      await this.partyDetails.forDocument(ctx.organizationId, id),
     );
     return contractHtml(input);
   }
@@ -960,15 +995,29 @@ export class ContractsService {
     const c = await this.loadVisible(ctx, id);
     if (!coversRecord(ctx.access, 'contracts.export', c.team)) throw Errors.forbidden();
     const v = await this.versionOrLatest(ctx, id, version);
-    const approval = await this.approvalFor(ctx.organizationId, id, v);
-    const pdf = await this.renderPdf(ctx.organizationId, c.row.number, v.snapshot, approval);
+    const approved = await this.approvalFor(ctx.organizationId, id, v);
+    const pdf = await this.renderPdf(
+      ctx.organizationId,
+      c.row.number,
+      v.snapshot,
+      approved?.approval ?? null,
+      approved?.settingsSnapshot,
+      await this.partyDetails.forDocument(ctx.organizationId, id),
+    );
     await this.audit.fromCtx(
       ctx,
       'contract.exported',
       { type: 'contract', id },
-      { number: c.row.number, version: v.version, kind: approval ? 'approved_render' : 'draft' },
+      {
+        number: c.row.number,
+        version: v.version,
+        kind: approved ? 'approved_render' : 'draft',
+      },
     );
-    return { pdf, filename: `${c.row.number}-v${v.version}${approval ? '' : '-draft'}.pdf` };
+    return {
+      pdf,
+      filename: `${c.row.number}-v${v.version}${approved ? '' : '-draft'}.pdf`,
+    };
   }
 
   /**
@@ -987,6 +1036,7 @@ export class ContractsService {
     versionId: string;
     decidedAt: Date;
     deciderName: string;
+    settingsSnapshot: DocumentSettingsDto | null;
   }> {
     const decider = alias(users, 'decider');
     const [r] = await db
@@ -1015,6 +1065,7 @@ export class ContractsService {
       versionId: r.r.versionId,
       decidedAt: r.r.decidedAt,
       deciderName: r.deciderName ?? '',
+      settingsSnapshot: r.r.documentSettingsSnapshot,
     };
   }
 
@@ -1044,6 +1095,8 @@ export class ContractsService {
         sha256: v.sha256,
       },
       'screen',
+      f.settingsSnapshot,
+      await this.partyDetails.forDocument(organizationId, contractId),
     );
     return contractHtml(input);
   }

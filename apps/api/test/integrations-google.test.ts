@@ -126,6 +126,38 @@ function pushHeaders(i = -1) {
 }
 
 describe('Phase 6 Definition of Done (integration part): Google Calendar two-way', () => {
+  test('Drive and Sheets are enabled through incremental consent on the existing Google grant', async () => {
+    const o = await org();
+    const calendar = await connect(o.manager.client, 'manager');
+    const start = await o.manager.client.get('/integrations/google/start?drive=true');
+    expect(start.status).toBe(302);
+    const consent = new URL(start.headers.get('location')!);
+    expect(consent.searchParams.get('scope')?.split(' ')).toEqual([
+      'https://www.googleapis.com/auth/calendar.events',
+      'https://www.googleapis.com/auth/drive.file',
+      'https://www.googleapis.com/auth/spreadsheets',
+    ]);
+    const callback = await o.manager.client.get(
+      `/integrations/google/callback?code=good-code:manager&state=${consent.searchParams.get('state')}`,
+    );
+    expect(callback.headers.get('location')).toBe(
+      'http://localhost:3000/dashboard/integrations?connected=google_drive',
+    );
+    const listed = (await o.manager.client.get('/integrations')).body as {
+      connections: IntegrationDto[];
+    };
+    expect(listed.connections.find((x) => x.id === calendar.id)).toMatchObject({
+      status: 'active',
+      settings: { driveEnabled: true },
+    });
+    const [row] = await t.db
+      .select()
+      .from(integrationConnections)
+      .where(eq(integrationConnections.id, calendar.id));
+    expect(row!.secrets).toStartWith('v1.');
+    expect(row!.secrets).not.toContain('rt-');
+  });
+
   test('a recurring meeting syncs both ways; a conflict keeps the platform’s version, documented and notified; push notifications must authenticate', async () => {
     const o = await org();
     const m = await meeting(o.manager.client, o.teamA.id, [o.player.me.user.id]);
