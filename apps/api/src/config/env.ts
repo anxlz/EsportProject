@@ -147,11 +147,12 @@ const envSchema = z
     PUBLIC_API_URL: z.url().optional(),
     /** Key for encrypting integration secrets. Unset: derived from SESSION_SECRET (HKDF). */
     INTEGRATIONS_ENCRYPTION_KEY: z.string().min(32).optional(),
-    /** Google Calendar OAuth app (all three or none). Redirect: <web>/api/integrations/google/callback */
+    /** Google OAuth app (all three or none). Redirect: <web>/api/integrations/google/callback */
     GOOGLE_CLIENT_ID: z.string().optional(),
     GOOGLE_CLIENT_SECRET: z.string().optional(),
     GOOGLE_REDIRECT_URI: z.url().optional(),
     GOOGLE_API_URL: z.url().default('https://www.googleapis.com'),
+    GOOGLE_SHEETS_API_URL: z.url().default('https://sheets.googleapis.com'),
     GOOGLE_TOKEN_URL: z.url().default('https://oauth2.googleapis.com/token'),
     GOOGLE_AUTH_URL: z.url().default('https://accounts.google.com/o/oauth2/v2/auth'),
     NOTION_API_URL: z.url().default('https://api.notion.com'),
@@ -164,7 +165,7 @@ const envSchema = z
     INTEGRATIONS_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(20000),
 
     /**
-     * ID-document patch: key for encrypting signers' identity documents at rest (AES-256-GCM).
+     * Encrypts signers' identity documents and contract party-detail blobs at rest (AES-256-GCM).
      * REQUIRED in production, so that rotating SESSION_SECRET can never make them unreadable.
      * Outside production, unset: derived from SESSION_SECRET (HKDF). Losing it loses the
      * documents; store it like a database backup key.
@@ -184,7 +185,7 @@ const envSchema = z
         code: 'custom',
         path: ['DOCUMENT_ENCRYPTION_KEY'],
         message:
-          "DOCUMENT_ENCRYPTION_KEY (32+ characters) is required in production: it encrypts signers' identity documents.",
+          'DOCUMENT_ENCRYPTION_KEY (32+ characters) is required in production: it encrypts signer identity documents and contract party details.',
       });
     }
     if (env.NODE_ENV === 'production' && env.MAIL_TRANSPORT === 'outbox') {

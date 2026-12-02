@@ -1,6 +1,7 @@
 /**
  * Meetings, calendar and integrations (Phase 6, spec §14). Keys are stored in the database and
- * mirrored by CHECK constraints in migration 0011; labels live in the web app's message catalogs.
+ * mirrored by CHECK constraints in the integration migrations; labels live in the web app's
+ * message catalogs.
  */
 
 /**
@@ -53,6 +54,8 @@ export const INTEGRATION_PROVIDERS = [
   'obsidian',
   'webhook_outgoing',
   'webhook_incoming',
+  'slack',
+  'discord',
 ] as const;
 export type IntegrationProvider = (typeof INTEGRATION_PROVIDERS)[number];
 

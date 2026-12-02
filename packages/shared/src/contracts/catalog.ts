@@ -121,6 +121,9 @@ export type LogoPosition = (typeof LOGO_POSITIONS)[number];
 export const BACKGROUND_KINDS = ['none', 'image', 'pdf'] as const;
 export type BackgroundKind = (typeof BACKGROUND_KINDS)[number];
 
+export const BACKGROUND_FITS = ['cover', 'contain'] as const;
+export type BackgroundFit = (typeof BACKGROUND_FITS)[number];
+
 /** Uploadable asset kinds and their limits. SVG is deliberately not accepted (script risk). */
 export const FILE_KINDS = ['logo', 'background', 'stamp'] as const;
 export type FileKind = (typeof FILE_KINDS)[number];

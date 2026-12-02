@@ -28,6 +28,9 @@ export const PERMISSION_DOMAINS = [
   'assistants',
   'meetings',
   'integrations',
+  'projects',
+  'tasks',
+  'trips',
   'audit',
 ] as const;
 
@@ -129,6 +132,11 @@ export const PERMISSIONS = {
    * grant (it is in no default template). Every view is audited.
    */
   'contracts.view_signer_id': def('contracts', { scopable: true }),
+  /**
+   * View sensitive party details (government identifiers and payment instructions). Separate
+   * from signer-document access; no default role receives it.
+   */
+  'contracts.view_party_sensitive': def('contracts', { scopable: true }),
 
   // Audit log
   'audit.view': def('audit'),
@@ -156,6 +164,20 @@ export const PERMISSIONS = {
   // Integrations (Phase 6): organization-level connections — Notion, outgoing and incoming
   // webhooks. Members connect their own Google Calendar or Obsidian vault without it.
   'integrations.manage': def('integrations'),
+
+  // Projects, tasks and travel planning (Part 3).
+  'projects.view': def('projects'),
+  'projects.create': def('projects'),
+  'projects.edit': def('projects'),
+  'projects.delete': def('projects'),
+  'tasks.view': def('tasks'),
+  'tasks.create': def('tasks'),
+  'tasks.edit': def('tasks'),
+  'tasks.delete': def('tasks'),
+  'trips.view': def('trips'),
+  'trips.create': def('trips'),
+  'trips.edit': def('trips'),
+  'trips.delete': def('trips'),
 } as const satisfies Record<string, PermissionDefinition>;
 
 export type PermissionKey = keyof typeof PERMISSIONS;
@@ -251,6 +273,18 @@ export const DEFAULT_ROLE_TEMPLATES: DefaultRoleTemplate[] = [
       'meetings.view',
       'meetings.create',
       'meetings.manage',
+      'projects.view',
+      'projects.create',
+      'projects.edit',
+      'projects.delete',
+      'tasks.view',
+      'tasks.create',
+      'tasks.edit',
+      'tasks.delete',
+      'trips.view',
+      'trips.create',
+      'trips.edit',
+      'trips.delete',
     ],
   },
   {
@@ -289,6 +323,15 @@ export const DEFAULT_ROLE_TEMPLATES: DefaultRoleTemplate[] = [
       'meetings.view',
       'meetings.create',
       'meetings.manage',
+      'projects.view',
+      'projects.create',
+      'projects.edit',
+      'tasks.view',
+      'tasks.create',
+      'tasks.edit',
+      'trips.view',
+      'trips.create',
+      'trips.edit',
     ],
   },
   {
@@ -308,6 +351,9 @@ export const DEFAULT_ROLE_TEMPLATES: DefaultRoleTemplate[] = [
       'assistants.formal_message',
       'assistants.email',
       'meetings.view',
+      'projects.view',
+      'tasks.view',
+      'trips.view',
     ],
   },
 ];

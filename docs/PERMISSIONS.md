@@ -56,6 +56,7 @@ editable and deletable by Owners, and Owners can create any number of custom rol
 | `contracts.manage_templates` | Owner-only | ✓ |  |  |  |
 | `contracts.send_for_signature` | Scopable | ✓ | ✓ | ✓ |  |
 | `contracts.view_signer_id` | Scopable | ✓ |  |  |  |
+| `contracts.view_party_sensitive` | Scopable | ✓ |  |  |  |
 | `assistants.general` | Org-level | ✓ | ✓ | ✓ | ✓ |
 | `assistants.formal_message` | Org-level | ✓ | ✓ | ✓ | ✓ |
 | `assistants.email` | Org-level | ✓ | ✓ | ✓ | ✓ |
@@ -67,4 +68,16 @@ editable and deletable by Owners, and Owners can create any number of custom rol
 | `meetings.manage` | Scopable | ✓ | ✓ | ✓ |  |
 | `meetings.administrative` | Owner-only | ✓ |  |  |  |
 | `integrations.manage` | Org-level | ✓ |  |  |  |
+| `projects.view` | Org-level | ✓ | ✓ | ✓ | ✓ |
+| `projects.create` | Org-level | ✓ | ✓ | ✓ |  |
+| `projects.edit` | Org-level | ✓ | ✓ | ✓ |  |
+| `projects.delete` | Org-level | ✓ | ✓ |  |  |
+| `tasks.view` | Org-level | ✓ | ✓ | ✓ | ✓ |
+| `tasks.create` | Org-level | ✓ | ✓ | ✓ |  |
+| `tasks.edit` | Org-level | ✓ | ✓ | ✓ |  |
+| `tasks.delete` | Org-level | ✓ | ✓ |  |  |
+| `trips.view` | Org-level | ✓ | ✓ | ✓ | ✓ |
+| `trips.create` | Org-level | ✓ | ✓ | ✓ |  |
+| `trips.edit` | Org-level | ✓ | ✓ | ✓ |  |
+| `trips.delete` | Org-level | ✓ | ✓ |  |  |
 | `audit.view` | Org-level | ✓ | ✓ |  |  |

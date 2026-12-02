@@ -65,6 +65,10 @@
     "contracts": "Contracts",
     "assistants": "AI assistants",
     "meetings": "Meetings",
+    "projects": "Projects",
+    "tasks": "Tasks",
+    "myTasks": "My tasks",
+    "trips": "Trips",
     "integrations": "Integrations"
   },
   "auth": {
@@ -199,6 +203,29 @@
   },
   "overview": {
     "greeting": "Welcome, {name}",
+    "dashboard": "Overview dashboard",
+    "dateRange": "Date range",
+    "range7d": "Last 7 days",
+    "range30d": "Last 30 days",
+    "range90d": "Last 90 days",
+    "range12m": "Last 12 months",
+    "teamsTotal": "Visible teams",
+    "teamsActive": "Active teams",
+    "activeMembers": "Active members",
+    "activeProjects": "Active projects",
+    "openTasks": "Open tasks",
+    "upcomingTrips": "Upcoming trips",
+    "teamTrend": "Teams created",
+    "teamsByGame": "Teams by game",
+    "recentActivity": "Recent activity",
+    "viewAudit": "View audit log",
+    "systemActor": "System",
+    "unassignedGame": "No game",
+    "noTrend": "No teams were created in this period.",
+    "noBreakdown": "No teams to show yet.",
+    "noActivity": "No recent activity.",
+    "loadError": "The overview could not be loaded. Try again shortly.",
+    "loading": "Loading overview",
     "yourAccess": "Your access",
     "ownerAccess": "You are an Owner of this organization: you can see and change everything.",
     "noAccess": "You don't have any permissions yet. An Owner can assign you a role.",
@@ -366,7 +393,10 @@
     "contracts": "Contracts",
     "assistants": "AI assistants",
     "meetings": "Meetings",
-    "integrations": "Integrations"
+    "integrations": "Integrations",
+    "projects": "Projects",
+    "tasks": "Tasks",
+    "trips": "Trips"
   },
   "permissions": {
     "org": {
@@ -440,7 +470,8 @@
       "approve": "Approve or reject contracts (approval authority)",
       "manage_templates": "Change contract types and clause templates",
       "send_for_signature": "Send approved contracts for signature, manage signing links and cancel signing",
-      "view_signer_id": "View signers' identity documents (the passport or ID uploaded when signing)"
+      "view_signer_id": "View signers' identity documents (the passport or ID uploaded when signing)",
+      "view_party_sensitive": "Reveal sensitive contract party information"
     },
     "assistants": {
       "general": "Use the General Esports Assistant",
@@ -458,6 +489,72 @@
     },
     "integrations": {
       "manage": "Manage organization integrations (Notion, webhooks)"
+    },
+    "projects": {
+      "view": "View projects",
+      "create": "Create projects",
+      "edit": "Edit projects",
+      "delete": "Delete projects"
+    },
+    "tasks": {
+      "view": "View tasks and personal tasks",
+      "create": "Create tasks",
+      "edit": "Edit tasks",
+      "delete": "Delete tasks"
+    },
+    "trips": {
+      "view": "View trips",
+      "create": "Plan trips",
+      "edit": "Edit trips",
+      "delete": "Delete trips"
+    }
+  },
+  "work": {
+    "created": "Created successfully.",
+    "empty": "Nothing here yet.",
+    "emptyLead": "Create the first item to get started.",
+    "noProject": "No project",
+    "projects": {
+      "title": "Projects",
+      "lead": "Plan and track organization projects."
+    },
+    "tasks": {
+      "title": "Tasks",
+      "lead": "Create and track work across your organization."
+    },
+    "myTasks": {
+      "title": "My tasks",
+      "lead": "Tasks assigned to you."
+    },
+    "trips": {
+      "title": "Trips",
+      "lead": "Plan organization travel."
+    },
+    "fields": {
+      "name": "Project name",
+      "title": "Title",
+      "description": "Description",
+      "project": "Project",
+      "destination": "Destination",
+      "purpose": "Purpose",
+      "startDate": "Start date",
+      "dueDate": "Due date",
+      "endDate": "End date"
+    },
+    "statuses": {
+      "planned": "Planned",
+      "active": "Active",
+      "completed": "Completed",
+      "archived": "Archived",
+      "todo": "To do",
+      "in_progress": "In progress",
+      "done": "Done",
+      "cancelled": "Cancelled",
+      "low": "Low",
+      "normal": "Normal",
+      "high": "High",
+      "urgent": "Urgent",
+      "booked": "Booked"
     }
   },
   "audit": {
@@ -1192,6 +1289,39 @@
       "invalid": "Check the highlighted fields: {fields}",
       "fieldInvalid": "Check this value."
     },
+    "partyDetails": {
+      "title": "Additional party details",
+      "lead": "Personal information is encrypted at rest. Identity and payment details are restricted and never included in the contract PDF.",
+      "personal": "Personal and contact details",
+      "sensitive": "Identity and payment details",
+      "restricted": "Sensitive values are masked. A user with the dedicated sensitive-party-details permission can reveal them.",
+      "status": "Personal: {personal}/{personalTotal} · Sensitive: {sensitive}/{sensitiveTotal}",
+      "reveal": "Reveal sensitive",
+      "hide": "Hide sensitive",
+      "save": "Save details",
+      "saving": "Saving…",
+      "fields": {
+        "legalName": "Legal name",
+        "preferredName": "Preferred name",
+        "nationality": "Nationality",
+        "dateOfBirth": "Date of birth",
+        "email": "Email",
+        "phone": "Phone",
+        "address": "Address",
+        "emergencyContactName": "Emergency contact name",
+        "emergencyContactRelationship": "Emergency contact relationship",
+        "emergencyContactEmail": "Emergency contact email",
+        "emergencyContactPhone": "Emergency contact phone",
+        "nationalId": "National ID",
+        "passportNumber": "Passport number",
+        "taxIdentificationNumber": "Tax identification number",
+        "bankName": "Bank name",
+        "bankAccountName": "Bank account name",
+        "bankAccountNumber": "Bank account number",
+        "iban": "IBAN",
+        "swiftCode": "SWIFT code"
+      }
+    },
     "clauses": {
       "lead": "Required clauses come from the template and stay in. Optional ones can be left out. Rewording a template clause is allowed and is pointed out to the approver.",
       "required": "Required",
@@ -1343,6 +1473,14 @@
         "pdf": "PDF (first page)"
       },
       "backgroundHint": "Fills the whole A4 page behind the text. Use a light design so the text stays readable.",
+      "backgroundFit": "Background scale",
+      "backgroundFit.cover": "Cover (crop)",
+      "backgroundFit.contain": "Contain (letterbox)",
+      "contentBackdrop": "White text backdrop (%)",
+      "safeAreaTop": "Safe area top (mm)",
+      "safeAreaBottom": "Safe area bottom (mm)",
+      "safeAreaStart": "Safe area start (mm)",
+      "safeAreaEnd": "Safe area end (mm)",
       "layout": "Page layout",
       "marginTop": "Top margin (mm)",
       "marginBottom": "Bottom margin (mm)",
@@ -2063,27 +2201,31 @@
   },
   "integrations": {
     "title": "Integrations",
-    "lead": "Connect your calendar, Notion, Obsidian and webhooks. Meetings sync both ways unless you choose push only.",
+    "lead": "Connect calendars and work tools. Meeting changes sync both ways unless you choose push only; task assignments can be announced in Slack or Discord.",
     "personal": "Your connections",
     "personalLead": "Only the meetings you're invited to. Nobody else can see or change these connections.",
     "organization": "Organization connections",
     "organizationLead": "Managed by people with the integrations permission. Each acts with the permissions of the person who set it up.",
     "noOrgConnections": "No organization connections yet.",
-    "noOrgConnectionsLead": "Connect a Notion database, or add a webhook.",
+    "noOrgConnectionsLead": "Connect a Notion database, add a webhook, or configure task assignment notifications.",
     "conflictRule": "When a meeting changes in two places before they sync, changes to different fields are combined; if the same field changed in both, the platform's version is kept, written back, logged, and the connection's owner is notified.",
     "providers": {
       "google_calendar": "Google Calendar",
       "notion": "Notion",
       "obsidian": "Obsidian",
       "webhook_outgoing": "Outgoing webhook",
-      "webhook_incoming": "Incoming webhook"
+      "webhook_incoming": "Incoming webhook",
+      "slack": "Slack assignment notifications",
+      "discord": "Discord assignment notifications"
     },
     "descriptions": {
       "google_calendar": "Your meetings in your own Google Calendar. Changes to the title, time and repeat settings come back; deleting an invitation declines it.",
       "notion": "Meetings as pages in a Notion database: title, time, status, purpose and notes sync both ways.",
       "obsidian": "Your meetings as notes in your Obsidian vault, through a small script on your computer (Obsidian has no online API).",
       "webhook_outgoing": "Sends signed meeting events to another system as they happen.",
-      "webhook_incoming": "Lets another system create, change or cancel meetings with signed requests."
+      "webhook_incoming": "Lets another system create, change or cancel meetings with signed requests.",
+      "slack": "Posts task assignments to a Slack channel.",
+      "discord": "Posts task assignments to a Discord channel."
     },
     "direction": {
       "label": "Sync",
@@ -2133,6 +2275,14 @@
       "dedicatedHint": "Events you create in this calendar become meetings too (in the team you choose).",
       "connect": "Connect Google Calendar",
       "connected": "Google Calendar connected. Your meetings will appear shortly.",
+      "enableDrive": "Enable Google Drive and Sheets",
+      "driveEnabled": "Google Drive and Sheets access enabled.",
+      "linkDrive": "Link Google Drive folder",
+      "driveQueued": "Google Drive folder creation queued.",
+      "driveFolder": "Open Drive folder",
+      "exportSheets": "Export meetings to Sheets",
+      "sheetsQueued": "Google Sheets export queued.",
+      "latestSheet": "Open latest spreadsheet",
       "denied": "Google Calendar wasn't connected: access was not granted."
     },
     "notion": {
@@ -2173,6 +2323,15 @@
       "sends": "Sends: {events}",
       "accepts": "Accepts: {actions}",
       "incomingActsAs": "Requests act with your permissions. If you lose them, the webhook stops working."
+    },
+    "assignmentNotifications": {
+      "add": "Add Slack or Discord",
+      "title": "Task assignment notifications",
+      "lead": "Use an incoming webhook URL. Its URL is encrypted and only assignment summaries are sent; delivery is retried automatically.",
+      "provider": "Service",
+      "webhookUrl": "Incoming webhook URL",
+      "webhookHint": "Slack: hooks.slack.com/services/… · Discord: discord.com/api/webhooks/…",
+      "connected": "Assignment notifications connected."
     },
     "webhookEvents": {
       "meeting": {

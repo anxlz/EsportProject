@@ -24,6 +24,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { ClauseAssistantDialog } from '@/components/contracts/clause-assistant';
+import { ContractPartyDetailsPanel } from '@/components/contracts/contract-party-details-panel';
 import { ClauseList, DetailsForm, type Draft } from '@/components/contracts/contract-forms';
 import { ContractStatusBadge, DocumentFrame } from '@/components/contracts/contracts-nav';
 import { SigningPanel } from '@/components/contracts/signing-panel';
@@ -612,13 +613,18 @@ function Editor({ c }: { c: ContractDto }) {
       </div>
 
       {tab === 'details' && (
-        <DetailsForm
-          draft={draft}
-          setDraft={setDraft}
-          disabled={!editable}
-          invalid={invalid}
-          onTextStyleValidityChange={setTextStyleValid}
-        />
+        <>
+          <DetailsForm
+            draft={draft}
+            setDraft={setDraft}
+            disabled={!editable}
+            invalid={invalid}
+            onTextStyleValidityChange={setTextStyleValid}
+          />
+          <div className="mt-5">
+            <ContractPartyDetailsPanel contractId={c.id} editable={editable} />
+          </div>
+        </>
       )}
       {tab === 'clauses' && (
         <ClauseList

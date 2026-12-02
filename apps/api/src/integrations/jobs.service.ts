@@ -16,7 +16,15 @@ import { NOW, type Now } from '../common/now.js';
 import { DB, type Database, type DbOrTx } from '../db/client.js';
 import { integrationJobs } from '../db/schema-meetings.js';
 
-export type JobKind = 'push_meeting' | 'pull' | 'full_sync' | 'deliver_webhook' | 'renew_channel';
+export type JobKind =
+  | 'push_meeting'
+  | 'pull'
+  | 'full_sync'
+  | 'deliver_webhook'
+  | 'renew_channel'
+  | 'notify_assignment'
+  | 'create_drive_folder'
+  | 'export_sheets';
 export type JobRow = typeof integrationJobs.$inferSelect;
 
 const SYNC_BACKOFF_MS = [30_000, 120_000, 600_000, 1_800_000, 7_200_000, 21_600_000];

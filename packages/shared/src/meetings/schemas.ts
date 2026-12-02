@@ -207,8 +207,21 @@ export const googleConnectSchema = z.object({
   direction: z.enum(SYNC_DIRECTIONS).default('two_way'),
   calendarId: text(256).min(1).default('primary'),
   teamId: uuid.nullable().optional(),
+  /** Reauthorize an existing calendar connection for Drive and Sheets. */
+  drive: z
+    .union([z.boolean(), z.enum(['true', 'false'])])
+    .optional()
+    .transform((v) => v === true || v === 'true')
+    .default(false),
 });
 export type GoogleConnectInput = z.infer<typeof googleConnectSchema>;
+
+export const assignmentNotificationCreateSchema = z.object({
+  provider: z.enum(['slack', 'discord']),
+  name: text(120).min(1),
+  url: z.url().max(2000),
+});
+export type AssignmentNotificationCreateInput = z.infer<typeof assignmentNotificationCreateSchema>;
 
 export const obsidianConnectSchema = z.object({
   direction: z.enum(SYNC_DIRECTIONS).default('two_way'),

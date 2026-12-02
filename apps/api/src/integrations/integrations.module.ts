@@ -1,7 +1,7 @@
 /**
- * Phase 6 — Integrations: Google Calendar, Notion, Obsidian, outgoing and incoming webhooks.
- * Reuses the shared services (audit log, notifications, rate limiter, scheduler, access
- * control) and changes meetings only through MeetingsService, as the connection's owner.
+ * Phase 6 — Integrations: Google Calendar/Drive/Sheets, Notion, Obsidian, webhooks and
+ * Slack/Discord task-assignment notifications. Reuses the shared services (audit log,
+ * notifications, rate limiter, scheduler, access control).
  */
 import { Module } from '@nestjs/common';
 import { type Env, ENV } from '../config/env.js';
@@ -29,6 +29,7 @@ import { IntegrationsWorker } from './worker.service.js';
         new SecretBox({
           encryptionKey: env.INTEGRATIONS_ENCRYPTION_KEY,
           sessionSecret: env.SESSION_SECRET,
+          purpose: 'integrations-secret-box',
         }),
     },
     JobsService,

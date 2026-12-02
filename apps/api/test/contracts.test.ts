@@ -905,6 +905,59 @@ describe('scope and views', () => {
 });
 
 describe('document setup', () => {
+  test('approved rendering keeps its settings snapshot while drafts use current settings', async () => {
+    const org = await contractOrg();
+    const settings = (await org.owner.get<DocumentSettingsDto>('/contract-settings')).body;
+    const {
+      organizationName: _n,
+      stampFileId: _s,
+      stampPosition: _p,
+      stampWidthMm: _w,
+      ...layout
+    } = settings;
+    const logo = (await org.owner.upload<StoredFileDto>('/files?kind=logo', PNG, 'image/png')).body;
+    await org.owner.put('/contract-settings/document', {
+      ...layout,
+      legalNameEn: 'Approved Layout Ltd.',
+      logoFileId: logo.id,
+      marginTopMm: 22,
+    });
+
+    const c = await draft(org);
+    await org.manager.post(`/contracts/${c.id}/submit`, {});
+    const approved = await org.approver.post<ContractDto>(`/contracts/${c.id}/approve`, {});
+    expect(approved.status).toBe(200);
+    const approvedPdfBefore = await org.manager.get(`/contracts/${c.id}/approved.pdf`);
+    const [request] = await t.db
+      .select()
+      .from(approvalRequests)
+      .where(eq(approvalRequests.contractId, c.id));
+    expect(request!.documentSettingsSnapshot).toMatchObject({
+      legalNameEn: 'Approved Layout Ltd.',
+      logoFileId: logo.id,
+      marginTopMm: 22,
+    });
+
+    await org.owner.put('/contract-settings/document', {
+      ...layout,
+      legalNameEn: 'Current Layout Ltd.',
+      logoFileId: null,
+      marginTopMm: 34,
+    });
+    const approvedHtml = await org.manager.get(`/contracts/${c.id}/preview?version=1`);
+    expect(approvedHtml.text).toContain('Approved Layout Ltd.');
+    expect(approvedHtml.text).toContain('data:image/png;base64,');
+    expect(approvedHtml.text).toContain('padding:22mm');
+    const approvedPdfAfter = await org.manager.get(`/contracts/${c.id}/approved.pdf`);
+    expect(approvedPdfAfter.bytes).toEqual(approvedPdfBefore.bytes);
+
+    const draftContract = await draft(org);
+    const draftHtml = await org.manager.get(`/contracts/${draftContract.id}/preview`);
+    expect(draftHtml.text).toContain('Current Layout Ltd.');
+    expect(draftHtml.text).not.toContain('data:image/png;base64,');
+    expect(draftHtml.text).toContain('padding:34mm');
+  }, 120_000);
+
   test('uploads are identified by their bytes and checked against their kind and size', async () => {
     const org = await contractOrg();
     expect((await org.owner.upload('/files?kind=logo', PNG, 'image/jpeg')).body.error.code).toBe(
@@ -916,6 +969,28 @@ describe('document setup', () => {
           '/files?kind=logo',
           Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'),
           'image/png',
+        )
+      ).status,
+    ).toBe(415);
+    expect(
+      (await org.owner.upload('/files?kind=logo', Buffer.from([0xff, 0xd8, 0xff]), 'image/jpeg'))
+        .status,
+    ).toBe(415);
+    expect(
+      (
+        await org.owner.upload(
+          '/files?kind=logo',
+          Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+          'image/png',
+        )
+      ).status,
+    ).toBe(415);
+    expect(
+      (
+        await org.owner.upload(
+          '/files?kind=background',
+          Buffer.from('%PDF-1.7\n'),
+          'application/pdf',
         )
       ).status,
     ).toBe(415);

@@ -21,7 +21,14 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { appSchema, departments, organizationMembers, organizations, teams, users } from './schema.js';
+import {
+  appSchema,
+  departments,
+  organizationMembers,
+  organizations,
+  teams,
+  users,
+} from './schema.js';
 
 const tstz = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 const createdAt = () => tstz('created_at').notNull().defaultNow();
@@ -239,6 +246,18 @@ export const integrationConnections = appSchema.table(
       columns: [t.organizationId, t.teamId],
       foreignColumns: [teams.organizationId, teams.id],
     }).onDelete('restrict'),
+    check(
+      'integration_connections_provider_check',
+      sql`${t.provider} in ('google_calendar', 'notion', 'obsidian', 'webhook_outgoing', 'webhook_incoming', 'slack', 'discord')`,
+    ),
+    check(
+      'integration_connections_direction_check',
+      sql`(${t.provider} in ('google_calendar', 'notion', 'obsidian') and ${t.direction} in ('two_way', 'push_only')) or (${t.provider} in ('webhook_outgoing', 'webhook_incoming', 'slack', 'discord') and ${t.direction} is null)`,
+    ),
+    check(
+      'integration_connections_personal_check',
+      sql`${t.personal} = (${t.provider} in ('google_calendar', 'obsidian'))`,
+    ),
   ],
 );
 

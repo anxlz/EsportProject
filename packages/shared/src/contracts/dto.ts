@@ -2,6 +2,7 @@
 import type {
   ApprovalRequestStatus,
   BackgroundKind,
+  BackgroundFit,
   ClauseSource,
   ContractStatus,
   ContractTextStyle,
@@ -207,6 +208,12 @@ export interface DocumentSettingsDto {
   logoPosition: LogoPosition;
   backgroundKind: BackgroundKind;
   backgroundFileId: string | null;
+  backgroundFit: BackgroundFit;
+  contentSafeAreaTopMm: number | null;
+  contentSafeAreaBottomMm: number | null;
+  contentSafeAreaStartMm: number | null;
+  contentSafeAreaEndMm: number | null;
+  contentBackdrop: number;
   marginTopMm: number;
   marginBottomMm: number;
   marginStartMm: number;

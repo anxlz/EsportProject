@@ -117,6 +117,10 @@ export interface IntegrationDto {
     endpointUrl?: string;
     /** Notion: the subscription token waiting to be pasted into Notion's settings. */
     verificationToken?: string | null;
+    /** Google Drive folder created for this connection and latest Sheets export. */
+    driveEnabled?: boolean;
+    driveFolderUrl?: string | null;
+    sheetsUrl?: string | null;
   };
   lastSyncAt: string | null;
   lastError: { code: string; message: string; at: string } | null;

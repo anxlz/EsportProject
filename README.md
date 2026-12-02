@@ -34,7 +34,8 @@ apps/api         NestJS 12 on Bun. REST API, auth, authorization, all business l
   src/assistants   The five AI assistants: read-only lookups, guardrails, background replies,
                    the explicit send-email / apply-offer actions, the lookup log
   src/meetings     Meetings, recurrence, RSVP, reminders (scheduler)
-  src/integrations Google Calendar, Notion, Obsidian feed, webhooks; sync engine, job queue
+  src/integrations Google Calendar/Drive/Sheets, Notion, Obsidian feed, signed webhooks,
+                   Slack/Discord task assignment notifications; encrypted credentials and retry queue
   assets/fonts     Saudi riyal sign font (OFL), embedded in PDFs (signature fonts come from @fontsource)
   test/            Integration tests (real Postgres + Redis) and unit tests
 apps/web         Next.js 16 dashboard, Arabic/English with right-to-left support
@@ -166,12 +167,15 @@ Production checklist:
     dedicated `INTEGRATIONS_ENCRYPTION_KEY`. The scheduler (reminders, sync jobs) runs in every API
     instance; jobs are claimed with row locks, so several instances are safe
     (`SCHEDULER_INTERVAL_SECONDS=0` turns it off on an instance).
-12. Optional: Google Calendar needs an OAuth app (`GOOGLE_CLIENT_ID/SECRET/REDIRECT_URI`, redirect
-    `https://<web-app>/api/integrations/google/callback`); Google's verification is required for
-    the `calendar.events` scope beyond 100 users. Run one live sync check after connecting.
-13. `DOCUMENT_ENCRYPTION_KEY` (32+ characters) encrypts signers' identity documents; the API
-    refuses to start in production without it. Keep it like a backup key. Decide the retention
-    policy for those documents before collecting real ones (see DECISIONS.md).
+12. Optional: Google integrations need an OAuth app (`GOOGLE_CLIENT_ID/SECRET/REDIRECT_URI`,
+    redirect `https://<web-app>/api/integrations/google/callback`) and the Calendar, Drive and
+    Sheets APIs enabled. Calendar is requested first; linking Drive/Sheets asks for
+    `drive.file`/`spreadsheets` scopes using incremental consent. Complete Google's verification
+    requirements before production use.
+13. `DOCUMENT_ENCRYPTION_KEY` (32+ characters) encrypts signers' identity documents and contract
+    party personal/sensitive details; the API refuses to start in production without it. Keep it
+    like a backup key. Decide the retention policy for identity documents before collecting real
+    ones (see DECISIONS.md).
 
 The browser only talks to the web origin; in Options A/B, Next.js forwards `/api/*` to the API,
 and in Option C the Vercel service route does so. This keeps the session cookie first-party.

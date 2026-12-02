@@ -1,6 +1,7 @@
 /**
  * Runs integration work:
  * - listens to meeting changes and queues pushes (calendars, Notion) and webhook deliveries;
+ *   task assignments, Google Drive setup and Sheets exports use the same durable queue;
  * - processes due jobs on every scheduler tick, classifying failures (integrations/errors.ts):
  *   transient → retried with backoff; rate limited → deferred; credentials rejected → the
  *   connection is marked "error"; permanent / out of attempts → dead. Failures are logged and
@@ -78,7 +79,7 @@ export class IntegrationsWorker implements OnModuleInit {
       ).map((l) => l.connectionId),
     );
     for (const c of conns) {
-      if (c.provider === 'obsidian' || c.provider === 'webhook_incoming') continue; // pulled by the vault script / inbound only
+      if (!['google_calendar', 'notion', 'webhook_outgoing'].includes(c.provider)) continue;
       if (c.provider === 'webhook_outgoing') {
         await this.queueDelivery(c, e);
         continue;
@@ -160,13 +161,25 @@ export class IntegrationsWorker implements OnModuleInit {
         case 'deliver_webhook':
           await this.webhooks.deliver(c, job);
           break;
+        case 'notify_assignment':
+          await this.webhooks.deliverAssignment(c, job);
+          break;
+        case 'create_drive_folder':
+          await this.google.createDriveFolder(c);
+          break;
+        case 'export_sheets':
+          await this.google.exportMeetingsToSheets(c);
+          break;
         case 'renew_channel':
           if ((await this.google.watch(c)) === 'started')
             await this.connections.log(c, 'info', 'channel_renewed', 'Push notifications renewed.');
           break;
       }
       await this.jobs.complete(job.id);
-      await this.connections.recordSuccess(c, job.kind !== 'deliver_webhook');
+      await this.connections.recordSuccess(
+        c,
+        ['push_meeting', 'pull', 'full_sync', 'renew_channel'].includes(job.kind),
+      );
     } catch (e) {
       await this.failed(c, job, e);
     }

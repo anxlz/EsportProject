@@ -43,6 +43,10 @@ import { RolesController } from './roles/roles.controller.js';
 import { RolesService } from './roles/roles.service.js';
 import { TeamsController } from './teams/teams.controller.js';
 import { TeamsService } from './teams/teams.service.js';
+import { OverviewModule } from './overview/overview.module.js';
+import { ProjectsModule } from './projects/projects.module.js';
+import { TasksModule } from './tasks/tasks.module.js';
+import { TripsModule } from './trips/trips.module.js';
 
 /**
  * Cross-cutting services every feature module can inject: authorization, audit log,
@@ -127,6 +131,10 @@ export class AppModule {
         AssistantsModule,
         MeetingsModule,
         IntegrationsModule,
+        OverviewModule,
+        ProjectsModule,
+        TasksModule,
+        TripsModule,
       ],
       providers: [
         // Guard order matters: CSRF origin check → rate limit → session/permission enforcement.
