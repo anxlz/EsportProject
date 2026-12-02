@@ -13,6 +13,11 @@ import { fillOverviewTrend, overviewWindow } from './range.js';
 
 const CACHE_TTL_SECONDS = 60;
 
+export function isMissingRelationError(error: unknown): boolean {
+  const current = error as { code?: string; cause?: { code?: string } } | null;
+  return current?.code === '42P01' || current?.cause?.code === '42P01';
+}
+
 function accessFingerprint(ctx: TenantContext): string {
   const grants = ctx.access
     .toJSON()
@@ -160,31 +165,46 @@ export class OverviewService {
 
   private async workOverview(organizationId: string, now: Date) {
     const today = now.toISOString().slice(0, 10);
-    const [activeProjects, openTasks, upcomingTrips] = await Promise.all([
-      this.db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(projects)
-        .where(and(eq(projects.organizationId, organizationId), eq(projects.status, 'active'))),
-      this.db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(tasks)
-        .where(
-          and(
-            eq(tasks.organizationId, organizationId),
-            inArray(tasks.status, ['todo', 'in_progress']),
+    const fallback = {
+      activeProjects: 0,
+      openTasks: 0,
+      upcomingTrips: 0,
+    };
+    let activeProjects: Array<{ count: number }> = [];
+    let openTasks: Array<{ count: number }> = [];
+    let upcomingTrips: Array<{ count: number }> = [];
+    try {
+      [activeProjects, openTasks, upcomingTrips] = await Promise.all([
+        this.db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(projects)
+          .where(and(eq(projects.organizationId, organizationId), eq(projects.status, 'active'))),
+        this.db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(tasks)
+          .where(
+            and(
+              eq(tasks.organizationId, organizationId),
+              inArray(tasks.status, ['todo', 'in_progress']),
+            ),
           ),
-        ),
-      this.db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(trips)
-        .where(
-          and(
-            eq(trips.organizationId, organizationId),
-            gte(trips.startDate, today),
-            inArray(trips.status, ['planned', 'booked']),
+        this.db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(trips)
+          .where(
+            and(
+              eq(trips.organizationId, organizationId),
+              gte(trips.startDate, today),
+              inArray(trips.status, ['planned', 'booked']),
+            ),
           ),
-        ),
-    ]);
+      ]);
+    } catch (error) {
+      // Deployments can serve new API code briefly before migrations finish. Degrade this
+      // optional widget to zero instead of turning the entire Overview endpoint into a 500.
+      if (isMissingRelationError(error)) return fallback;
+      throw error;
+    }
     return {
       activeProjects: activeProjects[0]?.count ?? 0,
       openTasks: openTasks[0]?.count ?? 0,
