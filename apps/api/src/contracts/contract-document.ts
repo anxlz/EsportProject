@@ -52,9 +52,9 @@ export interface RenderInput {
   /** null → draft (watermarked, no stamp). */
   approval: ApprovalInfo | null;
   /**
-   * "print" (default) for Chromium's PDF printer; "screen" for the in-app preview: an A4-wide
-   * sheet with the margins as padding and an image background tiled per page height. Page breaks
-   * and PDF backgrounds only exist in the PDF.
+   * "print" (default) for Chromium's PDF printer; "screen" for the HTML preview: an A4-wide sheet
+   * with the margins as padding and an image background tiled per page height. Page breaks and
+   * PDF backgrounds only exist in the PDF.
    */
   mode?: 'print' | 'screen';
   background?: { data: Buffer; contentType: string } | null;

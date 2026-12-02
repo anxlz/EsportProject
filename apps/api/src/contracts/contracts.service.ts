@@ -926,12 +926,14 @@ export class ContractsService {
     contractId: string,
     version: VersionRecord<ContractSnapshot>,
   ): Promise<{
+    requestId: string;
     approval: ApprovalInfo;
     settingsSnapshot: DocumentSettingsDto | null;
   } | null> {
     const decider = alias(users, 'decider');
     const [r] = await this.db
       .select({
+        requestId: approvalRequests.id,
         decidedAt: approvalRequests.decidedAt,
         name: decider.displayName,
         settingsSnapshot: approvalRequests.documentSettingsSnapshot,
@@ -948,6 +950,7 @@ export class ContractsService {
       );
     return r?.decidedAt
       ? {
+          requestId: r.requestId,
           approval: {
             approverName: r.name ?? '',
             approvedAt: r.decidedAt,
@@ -984,6 +987,34 @@ export class ContractsService {
       await this.partyDetails.forDocument(ctx.organizationId, id),
     );
     return contractHtml(input);
+  }
+
+  /** Inline PDF preview, using the exact stored document for approved versions. */
+  async previewPdf(
+    ctx: TenantContext,
+    id: string,
+    version?: number,
+  ): Promise<{ pdf: Buffer; filename: string }> {
+    const c = await this.loadVisible(ctx, id);
+    const v = await this.versionOrLatest(ctx, id, version);
+    const approved = await this.approvalFor(ctx.organizationId, id, v);
+    if (approved) {
+      const stored = await this.approvedFile(ctx.organizationId, approved.requestId, c.row.number);
+      return {
+        pdf: stored.data,
+        filename: `${c.row.number}-v${v.version}-preview.pdf`,
+      };
+    }
+
+    const pdf = await this.renderPdf(
+      ctx.organizationId,
+      c.row.number,
+      v.snapshot,
+      null,
+      null,
+      await this.partyDetails.forDocument(ctx.organizationId, id),
+    );
+    return { pdf, filename: `${c.row.number}-v${v.version}-preview.pdf` };
   }
 
   /** PDF of any version (watermarked unless that version was approved). */

@@ -88,6 +88,18 @@ export async function fetchHtml(path: string, headers?: Record<string, string>):
   });
 }
 
+/** Fetches an inline PDF preview with the same API error handling as HTML previews. */
+export async function fetchPdf(path: string): Promise<Blob> {
+  return withApiRequest(async () => {
+    const res = await fetch(`/api${path}`, {
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    if (!res.ok) await failure(res);
+    return res.blob();
+  });
+}
+
 /** Downloads a GET response as a file, named by the server's Content-Disposition. */
 export async function downloadGet(
   path: string,

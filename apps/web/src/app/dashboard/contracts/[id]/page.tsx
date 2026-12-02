@@ -26,7 +26,7 @@ import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { ClauseAssistantDialog } from '@/components/contracts/clause-assistant';
 import { ContractPartyDetailsPanel } from '@/components/contracts/contract-party-details-panel';
 import { ClauseList, DetailsForm, type Draft } from '@/components/contracts/contract-forms';
-import { ContractStatusBadge, DocumentFrame } from '@/components/contracts/contracts-nav';
+import { ContractStatusBadge } from '@/components/contracts/contracts-nav';
 import { SigningPanel } from '@/components/contracts/signing-panel';
 import { TerminationPanel } from '@/components/contracts/termination-panel';
 import {
@@ -44,7 +44,7 @@ import {
 import { ApiError, apiPost, apiPut } from '@/lib/api';
 import {
   downloadGet,
-  fetchHtml,
+  fetchPdf,
   pick,
   useContract,
   useContractLabels,
@@ -202,11 +202,21 @@ function PreviewTab({
   const t = useTranslations('contracts.preview');
   const te = useTranslations('contracts.editor');
   const th = useTranslations('contracts.history');
-  const html = useQuery({
-    queryKey: ['contracts', 'preview', c.id, version],
-    queryFn: () => fetchHtml(`/contracts/${c.id}/preview?version=${version}`),
+  const pdf = useQuery({
+    queryKey: ['contracts', 'preview-pdf', c.id, version],
+    queryFn: () => fetchPdf(`/contracts/${c.id}/preview.pdf?version=${version}`),
   });
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [err, setErr] = useState<unknown>(null);
+  useEffect(() => {
+    if (!pdf.data) {
+      setPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(pdf.data);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [pdf.data]);
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -238,8 +248,18 @@ function PreviewTab({
           )}
         </div>
       </div>
-      <ErrorBanner error={err ?? html.error} />
-      {html.isLoading ? <Spinner /> : <DocumentFrame html={html.data} title={t('frameTitle')} />}
+      <ErrorBanner error={err ?? pdf.error} />
+      {pdf.isLoading ? (
+        <Spinner />
+      ) : (
+        previewUrl && (
+          <iframe
+            title={t('frameTitle')}
+            src={previewUrl}
+            className="h-[78dvh] min-h-[28rem] w-full rounded-md border border-line bg-panel-2"
+          />
+        )
+      )}
     </div>
   );
 }

@@ -1136,6 +1136,13 @@ describe('document setup', () => {
     expect(arText).toContain('LETTERHEAD-BACKGROUND');
     expect(arText).not.toContain('DRAFT');
     expect(pdfText(imgPdf.bytes, 'sample-en-raw', 'raw')).toMatch(/DRAFT —\s+NOT APPROVED/);
+
+    const c = await draft(org);
+    const preview = await org.approver.get(`/contracts/${c.id}/preview.pdf`);
+    expect(preview.status).toBe(200);
+    expect(preview.headers.get('content-type')).toContain('application/pdf');
+    expect(preview.headers.get('content-disposition')).toContain('inline');
+    expect(pdfText(preview.bytes, 'contract-preview', 'raw')).toContain('LETTERHEAD-BACKGROUND');
   }, 60_000);
 });
 

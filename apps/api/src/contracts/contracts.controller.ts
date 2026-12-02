@@ -139,6 +139,29 @@ export class ContractsController {
     sendPreviewHtml(res, await this.contracts.previewHtml(ctx, id, q.version));
   }
 
+  /** Inline rendering of the actual contract pages, including PDF page backgrounds. */
+  @Get(':id/preview.pdf')
+  @RequireOrg()
+  async previewPdf(
+    @TenantCtx() ctx: TenantContext,
+    @Param('id', UuidPipe) id: string,
+    @ZodQuery(versionQuery) q: z.infer<typeof versionQuery>,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    requireAny(ctx, SEE);
+    const { pdf, filename } = await renderGuard(() =>
+      this.contracts.previewPdf(ctx, id, q.version),
+    );
+    res.set({
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    return new StreamableFile(pdf, {
+      type: 'application/pdf',
+      disposition: `inline; filename="${asciiFilename(filename)}"`,
+    });
+  }
+
   /** PDF of the current (or given) version; drafts carry a "not approved" watermark. */
   @Get(':id/document.pdf')
   @RequirePermission('contracts.export')
