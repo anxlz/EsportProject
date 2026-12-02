@@ -1,6 +1,18 @@
+import { sql } from 'drizzle-orm';
 import type { OverviewRange, OverviewTrendPoint } from '@esports/shared';
 
 export type OverviewBucket = 'day' | 'week' | 'month';
+
+export function overviewBucketUnitSql(bucket: OverviewBucket) {
+  switch (bucket) {
+    case 'day':
+      return sql.raw("'day'");
+    case 'week':
+      return sql.raw("'week'");
+    case 'month':
+      return sql.raw("'month'");
+  }
+}
 
 export interface OverviewWindow {
   bucket: OverviewBucket;

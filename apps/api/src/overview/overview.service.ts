@@ -9,7 +9,7 @@ import { DB, type Database } from '../db/client.js';
 import { REDIS } from '../core/core.module.js';
 import { auditLogs, games, invitations, organizationMembers, teams, users } from '../db/schema.js';
 import { projects, tasks, trips } from '../db/schema-work.js';
-import { fillOverviewTrend, overviewWindow } from './range.js';
+import { fillOverviewTrend, overviewBucketUnitSql, overviewWindow } from './range.js';
 
 const CACHE_TTL_SECONDS = 60;
 
@@ -96,7 +96,8 @@ export class OverviewService {
       }),
     );
     const bucket = window.bucket;
-    const bucketDate = sql<string>`to_char(date_trunc(${bucket}, ${teams.createdAt} at time zone 'UTC'), 'YYYY-MM-DD')`;
+    const bucketUnit = overviewBucketUnitSql(bucket);
+    const bucketDate = sql<string>`to_char(date_trunc(${bucketUnit}, ${teams.createdAt} at time zone 'UTC'), 'YYYY-MM-DD')`;
 
     const [counts, trendRows, breakdownRows] = await Promise.all([
       this.db

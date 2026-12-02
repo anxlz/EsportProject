@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { overviewQuerySchema } from '../../../packages/shared/src/overview/schemas.js';
-import { fillOverviewTrend, overviewWindow } from '../src/overview/range.js';
+import {
+  fillOverviewTrend,
+  overviewBucketUnitSql,
+  overviewWindow,
+} from '../src/overview/range.js';
 import { isMissingRelationError } from '../src/overview/overview.service.js';
 
 describe('overview range validation', () => {
@@ -26,6 +31,20 @@ describe('overview range validation', () => {
 
 describe('overview trend buckets', () => {
   const now = new Date('2026-12-02T01:00:00.000Z');
+
+  test('SQL bucket units are fixed literals, not ambiguous bind parameters', () => {
+    const dialect = new PgDialect();
+    for (const [bucket, literal] of [
+      ['day', "'day'"],
+      ['week', "'week'"],
+      ['month', "'month'"],
+    ] as const) {
+      expect(dialect.sqlToQuery(overviewBucketUnitSql(bucket))).toEqual({
+        sql: literal,
+        params: [],
+      });
+    }
+  });
 
   test('7d uses seven UTC day buckets including today', () => {
     const window = overviewWindow('7d', now);
