@@ -106,6 +106,10 @@ export const suspendMemberSchema = z.object({
   reason: z.string().trim().max(500).optional(),
 });
 
+export const platformMemberUpdateSchema = z.object({
+  displayName: trimmed(1, 120),
+});
+
 export const createInvitationSchema = z.object({
   email: emailSchema,
   assignments: z.array(roleAssignmentInputSchema).max(50),

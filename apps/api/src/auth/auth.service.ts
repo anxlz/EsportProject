@@ -155,8 +155,8 @@ export class AuthService {
 
   /**
    * Active membership to use: the preferred one if still active, else the oldest active one.
-   * Returns null if the user has no memberships (e.g. a platform admin only), or 'suspended' if
-   * every membership is suspended and the user is not a platform admin.
+   * Archived organizations are excluded. Returns null if the user has no active memberships (e.g.
+   * a platform admin only), or 'suspended' if every membership is suspended and they are not one.
    */
   private async chooseActiveOrganization(
     userId: string,
@@ -168,7 +168,8 @@ export class AuthService {
         status: organizationMembers.status,
       })
       .from(organizationMembers)
-      .where(eq(organizationMembers.userId, userId))
+      .innerJoin(organizations, eq(organizations.id, organizationMembers.organizationId))
+      .where(and(eq(organizationMembers.userId, userId), isNull(organizations.archivedAt)))
       .orderBy(asc(organizationMembers.joinedAt));
     if (!memberships.length) return null;
     const active = memberships.filter((m) => m.status === 'active');
@@ -214,7 +215,7 @@ export class AuthService {
       })
       .from(organizationMembers)
       .innerJoin(organizations, eq(organizations.id, organizationMembers.organizationId))
-      .where(eq(organizationMembers.userId, userId))
+      .where(and(eq(organizationMembers.userId, userId), isNull(organizations.archivedAt)))
       .orderBy(asc(organizations.name));
 
     let activeOrganization: MeResponse['activeOrganization'] = null;

@@ -307,6 +307,13 @@ export class InvitationsService {
     userId: string,
     meta: ClientMeta,
   ): Promise<void> {
+    const [organization] = await tx
+      .select({ id: organizations.id })
+      .from(organizations)
+      .where(and(eq(organizations.id, row.organizationId), isNull(organizations.archivedAt)))
+      .for('update');
+    if (!organization) throw new AppError('invalid_or_expired_token', 404);
+
     // Single-use: claim the invitation atomically.
     const claimed = await tx
       .update(invitations)

@@ -2,8 +2,8 @@
  * Resolves a user's Access inside an organization, with a Redis cache.
  *
  * Cache invalidation is by organization "version": any change to roles, role permissions,
- * assignments or membership status in an org bumps `authz:ver:{orgId}`, so every cached entry for
- * that org becomes unreachable immediately. All such mutations go through services that call
+ * assignments, membership status, or archive state in an org bumps `authz:ver:{orgId}`, so every
+ * cached entry for that org becomes unreachable immediately. All such mutations call
  * `invalidate()`; tests assert that permission changes take effect on the very next request.
  */
 import { Inject, Injectable } from '@nestjs/common';
@@ -12,7 +12,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { REDIS } from '../core/core.module.js';
 import { DB, type Database, type DbOrTx } from '../db/client.js';
-import { organizationMembers } from '../db/schema.js';
+import { organizationMembers, organizations } from '../db/schema.js';
 import { Access, type AssignmentRow, buildGrants, type TeamRef } from './access.js';
 
 export type MembershipStatus = 'active' | 'suspended' | 'none';
@@ -60,15 +60,19 @@ export class AccessService {
 
   private async load(organizationId: string, userId: string): Promise<CachedAccess> {
     const [member] = await this.db
-      .select({ status: organizationMembers.status })
+      .select({
+        status: organizationMembers.status,
+        archivedAt: organizations.archivedAt,
+      })
       .from(organizationMembers)
+      .innerJoin(organizations, eq(organizations.id, organizationMembers.organizationId))
       .where(
         and(
           eq(organizationMembers.organizationId, organizationId),
           eq(organizationMembers.userId, userId),
         ),
       );
-    if (!member) return { status: 'none', isOwner: false, grants: [] };
+    if (!member || member.archivedAt) return { status: 'none', isOwner: false, grants: [] };
     if (member.status !== 'active') return { status: member.status, isOwner: false, grants: [] };
 
     const rows = await this.assignmentRows(this.db, organizationId, userId);

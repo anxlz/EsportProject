@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { AssignmentDto, MemberDto, RoleAssignmentInput } from '@esports/shared';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { AccessService } from '../authz/access.service.js';
-import type { TenantContext } from '../authz/context.js';
+import type { AuthContext, TenantContext } from '../authz/context.js';
 import { AuditService } from '../audit/audit.service.js';
 import { SessionService } from '../auth/session.service.js';
 import { Errors } from '../common/errors.js';
@@ -58,6 +58,196 @@ export class MembersService {
     const member = (await this.list(organizationId)).find((m) => m.userId === userId);
     if (!member) throw Errors.notFound('Member');
     return member;
+  }
+
+  async updateForPlatform(
+    ctx: AuthContext,
+    organizationId: string,
+    userId: string,
+    displayName: string,
+  ): Promise<MemberDto> {
+    const before = await this.get(organizationId, userId);
+    await this.db.transaction(async (tx) => {
+      await this.requireMember(tx, organizationId, userId);
+      await tx
+        .update(users)
+        .set({ displayName, updatedAt: new Date() })
+        .where(eq(users.id, userId));
+      await this.audit.log(
+        {
+          organizationId,
+          actorUserId: ctx.user.id,
+          actorType: 'platform_admin',
+          action: 'platform.member_updated',
+          targetType: 'user',
+          targetId: userId,
+          metadata: { before: { displayName: before.displayName }, after: { displayName } },
+          ip: ctx.ip,
+          userAgent: ctx.userAgent,
+        },
+        tx,
+      );
+    });
+    return this.get(organizationId, userId);
+  }
+
+  async suspendForPlatform(
+    ctx: AuthContext,
+    organizationId: string,
+    userId: string,
+    reason: string | undefined,
+  ): Promise<MemberDto> {
+    await this.db.transaction(async (tx) => {
+      const ownerRoleId = await this.lockOwnerRole(tx, organizationId);
+      const member = await this.requireMember(tx, organizationId, userId);
+      if (member.status === 'suspended') return;
+      const owners = await this.activeOwnerIds(tx, organizationId, ownerRoleId);
+      if (owners.includes(userId) && owners.length <= 1) {
+        throw Errors.conflict('last_owner', 'The organization must keep at least one active Owner');
+      }
+      await tx
+        .update(organizationMembers)
+        .set({
+          status: 'suspended',
+          suspendedAt: new Date(),
+          suspendedByUserId: ctx.user.id,
+          suspendedReason: reason ?? null,
+        })
+        .where(
+          and(
+            eq(organizationMembers.organizationId, organizationId),
+            eq(organizationMembers.userId, userId),
+          ),
+        );
+      await this.audit.log(
+        {
+          organizationId,
+          actorUserId: ctx.user.id,
+          actorType: 'platform_admin',
+          action: 'platform.member_suspended',
+          targetType: 'user',
+          targetId: userId,
+          metadata: { reason: reason ?? null },
+          ip: ctx.ip,
+          userAgent: ctx.userAgent,
+        },
+        tx,
+      );
+    });
+    await this.access.invalidate(organizationId);
+    const revoked = await this.sessions.destroyAllForUser(userId, { organizationId });
+    if (revoked) {
+      await this.audit.log({
+        organizationId,
+        actorUserId: ctx.user.id,
+        actorType: 'platform_admin',
+        action: 'platform.member_sessions_revoked',
+        targetType: 'user',
+        targetId: userId,
+        metadata: { revoked },
+        ip: ctx.ip,
+        userAgent: ctx.userAgent,
+      });
+    }
+    return this.get(organizationId, userId);
+  }
+
+  async reactivateForPlatform(
+    ctx: AuthContext,
+    organizationId: string,
+    userId: string,
+  ): Promise<MemberDto> {
+    await this.db.transaction(async (tx) => {
+      const member = await this.requireMember(tx, organizationId, userId);
+      if (member.status === 'active') return;
+      await tx
+        .update(organizationMembers)
+        .set({
+          status: 'active',
+          suspendedAt: null,
+          suspendedByUserId: null,
+          suspendedReason: null,
+        })
+        .where(
+          and(
+            eq(organizationMembers.organizationId, organizationId),
+            eq(organizationMembers.userId, userId),
+          ),
+        );
+      await this.audit.log(
+        {
+          organizationId,
+          actorUserId: ctx.user.id,
+          actorType: 'platform_admin',
+          action: 'platform.member_reactivated',
+          targetType: 'user',
+          targetId: userId,
+          ip: ctx.ip,
+          userAgent: ctx.userAgent,
+        },
+        tx,
+      );
+      await this.notifications.notify(
+        {
+          organizationId,
+          recipientUserIds: [userId],
+          type: 'member.reactivated',
+          data: { byName: ctx.user.displayName },
+        },
+        tx,
+      );
+    });
+    await this.access.invalidate(organizationId);
+    return this.get(organizationId, userId);
+  }
+
+  async removeForPlatform(ctx: AuthContext, organizationId: string, userId: string): Promise<void> {
+    const before = await this.get(organizationId, userId);
+    await this.db.transaction(async (tx) => {
+      const ownerRoleId = await this.lockOwnerRole(tx, organizationId);
+      const member = await this.requireMember(tx, organizationId, userId);
+      const owners = await this.activeOwnerIds(tx, organizationId, ownerRoleId);
+      if (member.status === 'active' && owners.includes(userId) && owners.length <= 1) {
+        throw Errors.conflict('last_owner', 'The organization must keep at least one active Owner');
+      }
+      await tx
+        .delete(organizationMembers)
+        .where(
+          and(
+            eq(organizationMembers.organizationId, organizationId),
+            eq(organizationMembers.userId, userId),
+          ),
+        );
+      await this.audit.log(
+        {
+          organizationId,
+          actorUserId: ctx.user.id,
+          actorType: 'platform_admin',
+          action: 'platform.member_removed',
+          targetType: 'user',
+          targetId: userId,
+          metadata: { displayName: before.displayName },
+          ip: ctx.ip,
+          userAgent: ctx.userAgent,
+        },
+        tx,
+      );
+    });
+    await this.access.invalidate(organizationId);
+    const revoked = await this.sessions.destroyAllForUser(userId, { organizationId });
+    if (revoked) {
+      await this.audit.log({
+        organizationId,
+        actorUserId: ctx.user.id,
+        actorType: 'platform_admin',
+        action: 'platform.member_sessions_revoked',
+        targetType: 'user',
+        targetId: userId,
+        metadata: { revoked },
+        ip: ctx.ip,
+        userAgent: ctx.userAgent,
+      });
+    }
   }
 
   private async assignmentsFor(

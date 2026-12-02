@@ -51,6 +51,7 @@ export const organizations = appSchema.table('organizations', {
     .array()
     .notNull()
     .default(sql`'{SAR,USD}'::text[]`),
+  archivedAt: tstz('archived_at'),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });

@@ -252,6 +252,7 @@ export interface PlatformOrganizationDto {
   name: string;
   slug: string;
   createdAt: string;
+  archivedAt: string | null;
   memberCount: number;
   activeMemberCount: number;
   ownerEmails: string[];

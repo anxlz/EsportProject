@@ -1,0 +1,1 @@
+ALTER TABLE "app"."organizations" ADD COLUMN "archived_at" timestamp with time zone;

@@ -52,6 +52,7 @@ function FilePicker({
   label,
   hint,
   kind,
+  backgroundKind,
   accept,
   fileId,
   disabled,
@@ -61,6 +62,7 @@ function FilePicker({
   label: string;
   hint: string;
   kind: 'logo' | 'background' | 'stamp';
+  backgroundKind?: Layout['backgroundKind'];
   accept: string;
   fileId: string | null;
   disabled: boolean;
@@ -73,7 +75,7 @@ function FilePicker({
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const isImage = kind !== 'background' || !fileId;
+  const isImage = kind !== 'background' || backgroundKind === 'image';
   return (
     <div className="flex flex-col gap-2">
       <span id={id} className="text-sm font-medium">
@@ -141,7 +143,13 @@ function Grid({ children }: { children: ReactNode }) {
   return <div className="grid gap-4 px-5 py-5 sm:grid-cols-2">{children}</div>;
 }
 
-function PreviewPanel({ version }: { version: string }) {
+function PreviewPanel({
+  version,
+  backgroundKind,
+}: {
+  version: string;
+  backgroundKind: Layout['backgroundKind'];
+}) {
   const t = useTranslations('contracts.settings');
   const L = useContractLabels();
   const [language, setLanguage] = useState<DocumentLanguage>('bilingual');
@@ -151,6 +159,7 @@ function PreviewPanel({ version }: { version: string }) {
   const html = useQuery({
     queryKey: ['contract-settings', 'sample', q, version],
     queryFn: () => fetchHtml(`/contract-settings/sample.html?${q}`),
+    enabled: backgroundKind !== 'pdf',
   });
   return (
     <Section
@@ -200,7 +209,18 @@ function PreviewPanel({ version }: { version: string }) {
           </div>
         </div>
         <ErrorBanner error={err ?? html.error} />
-        {html.isLoading ? <Spinner /> : <DocumentFrame html={html.data} title={t('preview')} />}
+        {backgroundKind === 'pdf' ? (
+          <iframe
+            key={`${q}-${version}`}
+            title={t('preview')}
+            src={`/api/contract-settings/sample.pdf?${q}&v=${version}`}
+            className="h-[78dvh] min-h-[28rem] w-full rounded-md border border-line bg-panel-2"
+          />
+        ) : html.isLoading ? (
+          <Spinner />
+        ) : (
+          <DocumentFrame html={html.data} title={t('preview')} />
+        )}
       </div>
     </Section>
   );
@@ -357,7 +377,7 @@ function SettingsForm({ settings }: { settings: DocumentSettingsDto }) {
             <TextField label={t('footerTextAr')} dir="rtl" optional {...text('footerTextAr')} />
           </Grid>
         </Section>
-        <Section title={t('background')} lead={t('backgroundHint')}>
+        <Section title={t('background')} lead={t('backgroundHint')} actions={saveButton}>
           <Grid>
             <SelectField
               label={t('background')}
@@ -381,6 +401,7 @@ function SettingsForm({ settings }: { settings: DocumentSettingsDto }) {
                 label={t('background')}
                 hint={t('backgroundUploadHint')}
                 kind="background"
+                backgroundKind={form.backgroundKind}
                 accept={form.backgroundKind === 'pdf' ? 'application/pdf' : 'image/png,image/jpeg'}
                 fileId={form.backgroundFileId}
                 disabled={!editLayout}
@@ -405,12 +426,7 @@ function SettingsForm({ settings }: { settings: DocumentSettingsDto }) {
                 </option>
               ))}
             </SelectField>
-            <TextField
-              label={t('contentBackdrop')}
-              min={0}
-              max={100}
-              {...num('contentBackdrop')}
-            />
+            <TextField label={t('contentBackdrop')} min={0} max={100} {...num('contentBackdrop')} />
             <TextField
               label={t('safeAreaTop')}
               min={0}
@@ -534,7 +550,7 @@ function SettingsForm({ settings }: { settings: DocumentSettingsDto }) {
         </Section>
       </div>
       <p className="text-sm text-muted">{t('legalNote')}</p>
-      <PreviewPanel version={`${version}`} />
+      <PreviewPanel version={`${version}`} backgroundKind={form.backgroundKind} />
     </div>
   );
 }

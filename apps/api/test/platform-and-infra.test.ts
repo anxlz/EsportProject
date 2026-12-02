@@ -5,7 +5,7 @@ import { DEFAULT_ROLE_TEMPLATES, type MeResponse } from '@esports/shared';
 import { eq, sql } from 'drizzle-orm';
 import { PERMISSIONS_DOC_PATH, renderPermissionsDoc } from '../src/cli/generate-permissions-doc';
 import { AccessService } from '../src/authz/access.service';
-import { auditLogs, platformAdmins } from '../src/db/schema';
+import { auditLogs, platformAdmins, users } from '../src/db/schema';
 import {
   inviteAndAccept,
   registerOwner,
@@ -57,6 +57,105 @@ describe('platform admin tier', () => {
       actorType: 'platform_admin',
       actorUserId: me.user.id,
     });
+  });
+
+  test('a platform admin can edit, archive, and restore an organization', async () => {
+    const { client, me } = await registerOwner(t);
+    await t.db.insert(platformAdmins).values({ userId: me.user.id });
+    const organizationId = me.activeOrganization!.id;
+
+    const update = await client.patch(`/platform/organizations/${organizationId}`, {
+      name: 'Updated Falcons',
+    });
+    expect(update.status).toBe(200);
+    expect(update.body).toMatchObject({ id: organizationId, name: 'Updated Falcons' });
+
+    expect((await client.post(`/platform/organizations/${organizationId}/archive`)).status).toBe(
+      200,
+    );
+    expect((await client.post(`/platform/organizations/${organizationId}/archive`)).status).toBe(
+      200,
+    );
+    expect((await client.get('/teams')).status).toBe(403);
+    const archived = (await client.get('/platform/organizations')).body.find(
+      (org: { id: string }) => org.id === organizationId,
+    );
+    expect(archived.archivedAt).toBeTruthy();
+
+    expect((await client.post(`/platform/organizations/${organizationId}/restore`)).status).toBe(
+      200,
+    );
+    expect((await client.get('/teams')).status).toBe(200);
+
+    const actions = (
+      await t.db
+        .select({ action: auditLogs.action })
+        .from(auditLogs)
+        .where(eq(auditLogs.organizationId, organizationId))
+    ).map((row) => row.action);
+    expect(actions).toContain('platform.organization_updated');
+    expect(actions.filter((action) => action === 'platform.organization_archived')).toHaveLength(1);
+    expect(actions).toContain('platform.organization_restored');
+  });
+
+  test('a platform admin can manage members without deleting the user account', async () => {
+    const { client: owner, me: ownerMe } = await registerOwner(t);
+    const { client: member, me: memberMe } = await inviteAndAccept(
+      t,
+      owner,
+      'member@example.com',
+      [],
+    );
+    await t.db.insert(platformAdmins).values({ userId: ownerMe.user.id });
+    const organizationId = ownerMe.activeOrganization!.id;
+    const memberPath = `/platform/organizations/${organizationId}/members/${memberMe.user.id}`;
+
+    expect(
+      (
+        await owner.patch(memberPath, {
+          displayName: 'Updated Member',
+        })
+      ).status,
+    ).toBe(200);
+    expect((await owner.post(`${memberPath}/suspend`, { reason: 'Policy review' })).status).toBe(
+      200,
+    );
+    expect((await owner.get(`/platform/organizations/${organizationId}/members`)).body).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ userId: memberMe.user.id, status: 'suspended' }),
+      ]),
+    );
+    expect((await owner.post(`${memberPath}/reactivate`)).status).toBe(200);
+    expect((await owner.del(memberPath)).status).toBe(204);
+    expect((await owner.get(`/platform/organizations/${organizationId}/members`)).body).toEqual([]);
+    expect((await member.get('/auth/me')).status).toBe(401);
+    expect(
+      await t.db.select({ id: users.id }).from(users).where(eq(users.id, memberMe.user.id)),
+    ).toEqual([{ id: memberMe.user.id }]);
+
+    const actions = (
+      await t.db
+        .select({ action: auditLogs.action })
+        .from(auditLogs)
+        .where(eq(auditLogs.organizationId, organizationId))
+    ).map((row) => row.action);
+    expect(actions).toContain('platform.member_updated');
+    expect(actions).toContain('platform.member_suspended');
+    expect(actions).toContain('platform.member_reactivated');
+    expect(actions).toContain('platform.member_removed');
+    expect(actions).toContain('platform.member_sessions_revoked');
+  });
+
+  test('platform member actions cannot suspend or remove the last active Owner', async () => {
+    const { client, me } = await registerOwner(t);
+    await t.db.insert(platformAdmins).values({ userId: me.user.id });
+    const memberPath = `/platform/organizations/${me.activeOrganization!.id}/members/${me.user.id}`;
+
+    expect((await client.post(`${memberPath}/suspend`, { reason: 'test' })).status).toBe(409);
+    expect((await client.del(memberPath)).status).toBe(409);
+    expect(
+      (await client.get(`/platform/organizations/${me.activeOrganization!.id}/members`)).body,
+    ).toEqual(expect.arrayContaining([expect.objectContaining({ userId: me.user.id })]));
   });
 
   test('platform admin is never a tenant role and grants nothing inside a tenant', async () => {
