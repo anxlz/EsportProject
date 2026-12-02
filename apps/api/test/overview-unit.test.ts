@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { overviewQuerySchema } from '../../../packages/shared/src/overview/schemas.js';
 import { fillOverviewTrend, overviewWindow } from '../src/overview/range.js';
+import { isMissingRelationError } from '../src/overview/overview.service.js';
 
 describe('overview range validation', () => {
   test('accepts supported ranges and defaults to 30 days', () => {
@@ -8,6 +9,14 @@ describe('overview range validation', () => {
     expect(overviewQuerySchema.parse({ range: '7d' })).toEqual({ range: '7d' });
     expect(overviewQuerySchema.parse({ range: '90d' })).toEqual({ range: '90d' });
     expect(overviewQuerySchema.parse({ range: '12m' })).toEqual({ range: '12m' });
+  });
+
+  describe('overview migration fallback', () => {
+    test('recognizes PostgreSQL undefined-table errors directly and through Drizzle cause', () => {
+      expect(isMissingRelationError({ code: '42P01' })).toBe(true);
+      expect(isMissingRelationError({ cause: { code: '42P01' } })).toBe(true);
+      expect(isMissingRelationError({ code: '23505' })).toBe(false);
+    });
   });
 
   test('rejects unknown ranges', () => {

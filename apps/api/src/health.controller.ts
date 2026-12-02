@@ -17,14 +17,21 @@ export class HealthController {
   @Get()
   @Public()
   async check() {
-    const [db, redis] = await Promise.allSettled([
+    const [db, redis, workSchema] = await Promise.allSettled([
       this.db.execute(sql`select 1`),
       this.redis.ping(),
+      this.db.execute(sql`
+        select
+          to_regclass('app.projects') is not null as projects,
+          to_regclass('app.tasks') is not null as tasks,
+          to_regclass('app.trips') is not null as trips
+      `),
     ]);
     return {
       status: db.status === 'fulfilled' && redis.status === 'fulfilled' ? 'ok' : 'degraded',
       database: db.status === 'fulfilled' ? 'up' : 'down',
       redis: redis.status === 'fulfilled' ? 'up' : 'down',
+      workSchema: workSchema.status === 'fulfilled' ? 'ready' : 'missing',
     };
   }
 }
